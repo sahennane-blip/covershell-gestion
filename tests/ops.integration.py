@@ -157,6 +157,15 @@ with tempfile.TemporaryDirectory(prefix='covershell-ops-') as tmp:
   assert order(k)['amount']==399 and flow(k)['lines'][1]['make']==2
   assert 'obligatoire' in fail(k,'addProduct',title='X',model='',quantity=1,unitPrice=10)
 
+  # 8c. Fix the courier of a delivered order (Saad -> TAWSSIL, client paid full amount)
+  y=new('Client livreur',city='Kénitra',amount=169);act(y,'simpleConfirm');act(y,'simpleProduce',checked=True);act(y,'simpleShip',courier='Saad')
+  act(y,'simpleDeliver',result='delivered',cash=136,reason='frais déduits')
+  act(y,'setCourier',courier='TAWSSIL',cash=169)
+  f=flow(y);assert f['courier']=='TAWSSIL' and f['cashCollected']==169 and f['deliveryFee']==33,f
+  d=json.loads(next(e for e in ok(f'/api/workflow?order={y}')['events'] if e['action']=='setCourier')['detail'])
+  assert d['before']['courier']=='Saad' and d['after']['deliveryFee']==33,d
+  assert 'Aucune' in fail(y,'setCourier',courier='TAWSSIL',cash=169)
+  act(y,'setCourier',courier='Saad',cash=169);assert flow(y)['deliveryFee']==0
   # 9. Courier management and permissions
   ok('/api/workflow',dict(action='courier',name='Amana',kind='company',zone='hors-casablanca',feePerDelivered=30,feePerReturn=10))
   assert any(x['name']=='Amana' and x['fee_per_delivered']==30 for x in state()['couriers'])

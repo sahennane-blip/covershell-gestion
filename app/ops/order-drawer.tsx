@@ -71,6 +71,7 @@ const actionLabel: Record<string, string> = {
   addProduct: "Produit ajouté",
   setShipping: "Livraison modifiée",
   setTracking: "N° de suivi",
+  setCourier: "Livreur modifié",
   waMessage: "Message WhatsApp envoyé",
 };
 const fieldLabel: Record<string, string> = {
@@ -84,6 +85,9 @@ const fieldLabel: Record<string, string> = {
   lines: "Produits",
   tracking: "N° de suivi",
   shippingFee: "Livraison",
+  courier: "Livreur",
+  cashCollected: "Payé par le client",
+  deliveryFee: "Frais livreur",
 };
 const show = (v: unknown) =>
   Array.isArray(v)
@@ -257,12 +261,27 @@ export default function OrderDrawer({
                     <strong className="prewrap">{order.comment}</strong>
                   </div>
                 )}
-                {flow?.courier && (
-                  <div className="kv">
-                    <span>Livreur</span>
-                    <strong>{flow.courier}</strong>
-                  </div>
-                )}
+                {flow?.courier &&
+                  (flow.simple &&
+                  !flow.settlementId &&
+                  ["Expédiée", "Espèces à remettre", "Retour en cours"].includes(stage) ? (
+                    <CourierField
+                      key={flow.revision + ":c"}
+                      current={flow.courier}
+                      couriers={couriers}
+                      delivered={stage === "Espèces à remettre"}
+                      returned={stage === "Retour en cours"}
+                      amount={order.amount}
+                      cash={flow.cashCollected ?? order.amount}
+                      busy={busy}
+                      onSave={(v) => run("setCourier", v)}
+                    />
+                  ) : (
+                    <div className="kv">
+                      <span>Livreur</span>
+                      <strong>{flow.courier}</strong>
+                    </div>
+                  ))}
                 {flow?.simple &&
                   ["Expédiée", "Espèces à remettre", "Clôturée", "Retour en cours", "Retour clôturé"].includes(stage) && (
                     <TrackingField
@@ -878,6 +897,87 @@ function EditForm({
   );
 }
 export { ago };
+
+function CourierField({
+  current,
+  couriers,
+  delivered,
+  returned,
+  amount,
+  cash,
+  busy,
+  onSave,
+}: {
+  current: string;
+  couriers: Courier[];
+  delivered: boolean;
+  returned: boolean;
+  amount: number;
+  cash: number;
+  busy: boolean;
+  onSave: (v: { courier: string; cash?: number }) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(current);
+  // A company courier deducts its fee: the client paid the full amount.
+  const [paid, setPaid] = useState(String(amount));
+  const c = couriers.find((x) => x.name === name);
+  const fee = c ? Number(delivered ? c.fee_per_delivered : returned ? c.fee_per_return : 0) || 0 : 0;
+  if (!editing)
+    return (
+      <div className="kv">
+        <span>Livreur</span>
+        <strong>
+          {current}{" "}
+          <button className="textbutton" onClick={() => setEditing(true)}>
+            Changer
+          </button>
+        </strong>
+      </div>
+    );
+  const net = Number(paid) - fee;
+  return (
+    <form
+      className="kv tracking-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave({ courier: name, ...(delivered ? { cash: Number(paid) } : {}) });
+      }}
+    >
+      <span>Livreur</span>
+      <div className="stack">
+        <select value={name} onChange={(e) => setName(e.target.value)}>
+          {couriers
+            .filter((x) => x.active || x.name === current)
+            .map((x) => (
+              <option key={x.name}>{x.name}</option>
+            ))}
+        </select>
+        {delivered && (
+          <label>
+            Payé par le client (DH)
+            <input type="number" min="0" step="0.01" value={paid} onChange={(e) => setPaid(e.target.value)} />
+          </label>
+        )}
+        {(delivered || returned) && (
+          <small className="muted">
+            Frais {name} : {fee} DH
+            {delivered && Number.isFinite(net) ? ` · à recevoir : ${net} DH` : ""}
+            {delivered && cash !== amount ? ` (actuellement enregistré : ${cash} DH encaissés)` : ""}
+          </small>
+        )}
+        <div className="button-row">
+          <button className="primary" disabled={busy || name === "" }>
+            Enregistrer
+          </button>
+          <button type="button" className="ghost" onClick={() => { setName(current); setEditing(false); }}>
+            Annuler
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
 
 function TrackingField({
   value,

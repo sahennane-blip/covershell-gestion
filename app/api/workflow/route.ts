@@ -459,6 +459,7 @@ export async function POST(req: NextRequest) {
           "setShipping",
           "addProduct",
           "setTracking",
+          "setCourier",
         ].includes(action)
       )
         throw Error("Utilisez le suivi simplifié.");
@@ -647,6 +648,37 @@ export async function POST(req: NextRequest) {
           f.returnedAt = now;
           f.stage = "Retour en cours";
         } else throw Error("Résultat invalide.");
+      } else if (action === "setCourier") {
+        // Fix the courier of a shipped / delivered / returned order (fees recomputed).
+        assertStage(f, ["Expédiée", "Espèces à remettre", "Retour en cours"]);
+        if (f.settlementId)
+          throw Error("Commande déjà incluse dans un encaissement : livreur non modifiable.");
+        const courier = (await courierList()).find((c) => c.name === d.courier);
+        if (!courier) throw Error("Choisissez le livreur.");
+        const before = {
+          courier: f.courier || null,
+          cashCollected: f.cashCollected ?? null,
+          deliveryFee: f.deliveryFee ?? null,
+        };
+        f.courier = courier.name;
+        if (f.stage === "Espèces à remettre") {
+          const cash =
+            d.cash === undefined || d.cash === "" ? order.amount : Number(d.cash);
+          if (!Number.isFinite(cash) || cash < 0 || cash > 100000)
+            throw Error("Montant payé par le client invalide.");
+          f.cashCollected = cash;
+          f.deliveryFee = Number(courier.fee_per_delivered) || 0;
+        } else if (f.stage === "Retour en cours") {
+          f.deliveryFee = Number(courier.fee_per_return) || 0;
+        }
+        const after = {
+          courier: f.courier,
+          cashCollected: f.cashCollected ?? null,
+          deliveryFee: f.deliveryFee ?? null,
+        };
+        if (JSON.stringify(before) === JSON.stringify(after))
+          throw Error("Aucune modification à enregistrer.");
+        editDetail = { before, after };
       } else if (action === "simpleReship") {
         assertStage(f, ["Retour en cours"]);
         f.reason = requiredText(d.reason, "Motif du nouvel envoi");
