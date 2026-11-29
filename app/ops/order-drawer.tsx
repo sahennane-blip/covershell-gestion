@@ -729,6 +729,7 @@ function EditForm({
   const settled = settledStages.includes(stage);
   const produced = ["À livrer", "Expédiée"].includes(stage);
   const [remake, setRemake] = useState(true);
+  const [adjustCash, setAdjustCash] = useState(true);
   return (
     <form
       className="stack edit-form"
@@ -739,6 +740,7 @@ function EditForm({
           ...v,
           ...(productsEditable ? { lines } : {}),
           ...(produced ? { remake } : {}),
+          ...(settled ? { adjustCash } : {}),
         });
       }}
     >
@@ -764,13 +766,12 @@ function EditForm({
             min="1"
             step="0.01"
             required
-            disabled={settled}
             defaultValue={order.subtotal ?? order.amount - (order.shippingFee ?? 0)}
           />
         </label>
         <label>
           Livraison (DH)
-          <input name="shippingFee" type="number" min="0" step="0.01" disabled={settled} defaultValue={order.shippingFee ?? 0} />
+          <input name="shippingFee" type="number" min="0" step="0.01" defaultValue={order.shippingFee ?? 0} />
         </label>
         {tracking !== undefined && (
           <label>
@@ -799,9 +800,20 @@ function EditForm({
       <h3>Produits</h3>
       {settled && (
         <p className="muted">
-          Commande déjà livrée ou retournée : corrections d’enregistrement
-          uniquement (stock et montant encaissé inchangés).
+          Commande déjà livrée ou retournée : le stock ne bouge pas.
         </p>
+      )}
+      {settled && ["Espèces à remettre", "Clôturée"].includes(stage) && (
+        <label className="check-line">
+          <input type="checkbox" checked={adjustCash} onChange={(e) => setAdjustCash(e.target.checked)} />
+          <span>
+            Si le prix change, le client a payé le nouveau montant
+            {stage === "Clôturée"
+              ? " (la différence est comptée comme déjà encaissée)."
+              : " (la différence s’ajoute à ce que le livreur doit remettre)."}{" "}
+            Décochez pour corriger le prix sans toucher à l’encaissement.
+          </span>
+        </label>
       )}
       {produced && (
         <label className="check-line">

@@ -942,8 +942,6 @@ export async function POST(req: NextRequest) {
         let subtotal = order.subtotal ?? null,
           shippingFee = order.shipping_fee ?? null;
         if (settled) {
-          // Cash already counted: price fields are ignored after delivery.
-          d.subtotal = undefined;
           amount = order.amount;
           d.channel = order.channel;
         }
@@ -953,6 +951,16 @@ export async function POST(req: NextRequest) {
           if (!(subtotal > 0) || !(shippingFee >= 0) || shippingFee > 1000)
             throw Error("Prix produits ou livraison invalide.");
           amount = Math.round((subtotal + shippingFee) * 100) / 100;
+        }
+        if (settled && amount !== order.amount && d.adjustCash !== false) {
+          // Price corrected after delivery: the client paid the new amount.
+          const delta = Math.round((amount - order.amount) * 100) / 100;
+          if (f.stage === "Espèces à remettre" || f.stage === "Clôturée") {
+            f.cashCollected = Math.max(0, Math.round(((f.cashCollected || 0) + delta) * 100) / 100);
+            // Closed order: the difference is considered already in hand.
+            if (f.stage === "Clôturée")
+              f.cashReceived = Math.max(0, Math.round(((f.cashReceived || 0) + delta) * 100) / 100);
+          }
         }
         if (!Number.isFinite(amount) || amount <= 0 || amount > 100000)
           throw Error("Montant invalide.");

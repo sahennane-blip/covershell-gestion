@@ -94,7 +94,7 @@ with tempfile.TemporaryDirectory(prefix='covershell-ops-') as tmp:
   assert q('iPhone 14')==b14-2,'in delivery: +1 quantity consumes 1 blank'
   act(x,'simpleDeliver',result='returned',reason='Refusé');amt=order(x)['amount']
   act(x,'simpleEdit',**dict(base,subtotal=999),lines=[{'title':'Wanted (Luffy)','collection':'One Piece','model':'iPhone 15 Pro','type':'3D','quantity':1}])
-  f=flow(x);assert f['stage']=='Retour en cours' and f['lines'][0]['model']=='iPhone 15 Pro' and order(x)['amount']==amt and q('iPhone 14')==b14-2,f
+  f=flow(x);assert f['stage']=='Retour en cours' and f['lines'][0]['model']=='iPhone 15 Pro' and order(x)['amount']==999 and q('iPhone 14')==b14-2,f
 
   # 4. Ship with TAWSSIL → in delivery → delivered: 33 DH fee, net owed 246
   act(a,'simpleShip',courier='TAWSSIL',tracking='TW-1');f=flow(a);assert f['stage']=='Expédiée' and f['tracking']=='TW-1'
@@ -176,6 +176,12 @@ with tempfile.TemporaryDirectory(prefix='covershell-ops-') as tmp:
   act(y,'addProduct',title='Red',model='iPhone 13 Pro',quantity=1,unitPrice=50,paid=50,consume=False)
   f=flow(y);fin1=ok('/api/data')['finance']
   assert f['cashCollected']==319 and f['cashReceived']==319 and q2()==b and fin1['pendingCollection']==fin0['pendingCollection'] and fin1['cashReceived']==fin0['cashReceived']+50,(f,fin0,fin1)
+  # 8e. Change the price of a closed order (cash adjusted, or not)
+  o=order(y);base=dict(customer=o['customer'],phone='0612345678',deliveryAddress='Rue 1, Kénitra',city='Kénitra',comment='')
+  act(y,'simpleEdit',**base,subtotal=300,shippingFee=0)
+  f=flow(y);assert order(y)['amount']==300 and f['cashCollected']==300 and f['cashReceived']==300,f
+  act(y,'simpleEdit',**base,subtotal=310,shippingFee=0,adjustCash=False)
+  f=flow(y);assert order(y)['amount']==310 and f['cashReceived']==300,f
   # 9. Courier management and permissions
   ok('/api/workflow',dict(action='courier',name='Amana',kind='company',zone='hors-casablanca',feePerDelivered=30,feePerReturn=10))
   assert any(x['name']=='Amana' and x['fee_per_delivered']==30 for x in state()['couriers'])
