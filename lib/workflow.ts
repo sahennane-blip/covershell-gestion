@@ -334,6 +334,16 @@ export const orderEditableStages = [
   "Expédiée",
 ];
 
+/** Stages after the parcel left the courier: amounts locked, products = record corrections. */
+export const settledStages = [
+  "Espèces à remettre",
+  "Clôturée",
+  "Retour en cours",
+  "Retour clôturé",
+];
+/** Every stage where the Modifier form is available. */
+export const anyEditStages = [...orderEditableStages, ...settledStages];
+
 const strip = (s: string) =>
   s
     .normalize("NFKD")

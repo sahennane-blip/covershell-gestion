@@ -80,6 +80,21 @@ with tempfile.TemporaryDirectory(prefix='covershell-ops-') as tmp:
   assert 'déjà fabriqués' in fail(a,'simpleEdit',customer='X',phone='0612345678',deliveryAddress='Rabat',city='Rabat',amount=279,lines=[{'title':'Autre','collection':'X','model':'iPhone 14','type':'3D','quantity':1}])
   act(a,'simpleEdit',customer='Client Rabat',phone='0611111111',deliveryAddress='Av. Mohammed V, Rabat',city='Rabat',amount=279,lines=[{'title':'Red Horizon','collection':'Sunset','model':'iPhone 15 Pro','type':'3D','quantity':1},{'title':'Photo perso','collection':'Personnalisée','model':'iPhone 14','type':'3D','quantity':1}])
   assert order(a)['phone']=='0611111111'
+  # 3b. Products editable at every step (design, collection, model, quantity)
+  q=lambda m:db.execute("SELECT quantity FROM inventory WHERE item=?",('Pochette vierge '+m+' 3D',)).fetchone()[0]
+  x=new('Client modif');act(x,'simpleConfirm');act(x,'simpleProduce',checked=True)
+  b14=q('iPhone 14');b13=q('iPhone 13 Pro')
+  base=dict(customer='Client modif',phone='0612345678',deliveryAddress='Rue 1, Casablanca',city='Casablanca',subtotal=199,shippingFee=0)
+  act(x,'simpleEdit',**base,lines=[{'title':'Photo perso','collection':'Personnalisée','model':'iPhone 14','type':'3D','quantity':1}])
+  assert flow(x)['lines'][0]['model']=='iPhone 14' and q('iPhone 14')==b14-1 and q('iPhone 13 Pro')==b13,'remake consumes new model blank'
+  act(x,'simpleEdit',**base,remake=False,lines=[{'title':'Wanted','collection':'One Piece','model':'iPhone 14','type':'3D','quantity':2}])
+  assert flow(x)['lines'][0]['quantity']==2 and flow(x)['lines'][0]['title']=='Wanted' and q('iPhone 14')==b14-1,'correction only'
+  act(x,'simpleShip',courier='Ayman')
+  act(x,'simpleEdit',**base,lines=[{'title':'Wanted','collection':'One Piece','model':'iPhone 14','type':'3D','quantity':3}])
+  assert q('iPhone 14')==b14-2,'in delivery: +1 quantity consumes 1 blank'
+  act(x,'simpleDeliver',result='returned',reason='Refusé');amt=order(x)['amount']
+  act(x,'simpleEdit',**dict(base,subtotal=999),lines=[{'title':'Wanted (Luffy)','collection':'One Piece','model':'iPhone 15 Pro','type':'3D','quantity':1}])
+  f=flow(x);assert f['stage']=='Retour en cours' and f['lines'][0]['model']=='iPhone 15 Pro' and order(x)['amount']==amt and q('iPhone 14')==b14-2,f
 
   # 4. Ship with TAWSSIL → in delivery → delivered: 33 DH fee, net owed 246
   act(a,'simpleShip',courier='TAWSSIL',tracking='TW-1');f=flow(a);assert f['stage']=='Expédiée' and f['tracking']=='TW-1'

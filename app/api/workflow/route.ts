@@ -16,6 +16,8 @@ import {
   designKey,
   planBlankConsumption,
   orderEditableStages,
+  anyEditStages,
+  settledStages,
   productEditableStages,
   cleanLabel,
   cleanModel,
@@ -863,7 +865,8 @@ export async function POST(req: NextRequest) {
           String(d.reason || "").trim().slice(0, 500) ||
           "Client injoignable (" + f.attempts + ")";
       } else if (action === "simpleEdit") {
-        assertStage(f, orderEditableStages);
+        assertStage(f, anyEditStages);
+        const settled = settledStages.includes(f.stage);
         const before = {
           customer: order.customer,
           phone: order.phone,
@@ -890,6 +893,12 @@ export async function POST(req: NextRequest) {
         let amount = Number(d.amount);
         let subtotal = order.subtotal ?? null,
           shippingFee = order.shipping_fee ?? null;
+        if (settled) {
+          // Cash already counted: price fields are ignored after delivery.
+          d.subtotal = undefined;
+          amount = order.amount;
+          d.channel = order.channel;
+        }
         if (d.subtotal !== undefined && d.subtotal !== "") {
           subtotal = Number(d.subtotal);
           shippingFee = Number(d.shippingFee || 0);
@@ -922,20 +931,57 @@ export async function POST(req: NextRequest) {
           changedLines =
             JSON.stringify(next) !== JSON.stringify(before.lines);
           if (changedLines) {
-            if (!productEditableStages.includes(f.stage))
-              throw Error(
-                "Produits déjà fabriqués : annulez la commande (retour en stock) puis créez-en une nouvelle.",
-              );
             let previous: any[] = [];
             try {
               previous = JSON.parse(order.line_items || "[]");
             } catch {}
-            f.lines = next.map((l: any) => ({
-              ...l,
-              artworkRef: "",
-              reserved: [],
-              make: l.quantity,
-            }));
+            const oldLines = f.lines;
+            if (productEditableStages.includes(f.stage)) {
+              // Not produced yet: plain replacement.
+              f.lines = next.map((l: any) => ({
+                ...l,
+                artworkRef: "",
+                reserved: [],
+                make: l.quantity,
+              }));
+            } else {
+              // Already produced (or delivered): keep production history per line.
+              if (next.length !== oldLines.length)
+                throw Error(
+                  "Produits déjà fabriqués : modifiez les lignes existantes (ou utilisez « Ajouter un produit »).",
+                );
+              const remake =
+                ["À livrer", "Expédiée"].includes(f.stage) && d.remake !== false;
+              const toMake: any[] = [];
+              f.lines = next.map((l: any, i: number) => {
+                const was = oldLines[i];
+                const sameBlank = was && was.model === l.model && was.type === l.type;
+                const extra = !was ? l.quantity : sameBlank ? Math.max(0, l.quantity - was.quantity) : l.quantity;
+                if (remake && extra) toMake.push({ ...l, make: extra, reserved: [] });
+                return {
+                  ...(was || {}),
+                  ...l,
+                  artworkRef: "",
+                  reserved: was?.reserved || [],
+                  make: (was?.make ?? 0) + (remake ? extra : 0),
+                };
+              });
+              if (toMake.length) {
+                const blankStock = await rows(
+                  "SELECT * FROM inventory WHERE category='Pochettes vides'",
+                );
+                const consumes = planBlankConsumption(toMake, blankStock);
+                for (const stock of blankStock.filter((st) => consumes.has(st.id)))
+                  guard(
+                    "EXISTS(SELECT 1 FROM inventory WHERE id=? AND item=? AND category=? AND blank_type IS ?)",
+                    stock.id,
+                    stock.item,
+                    stock.category,
+                    stock.blank_type,
+                  );
+                consume(consumes);
+              }
+            }
             f.lines = resolveOrderDesigns(f.lines, await rows("SELECT * FROM artworks"));
             const items = next.map((l: any, i: number) => ({
               ...(previous[i] && previous[i].title === l.title ? previous[i] : {}),
@@ -968,7 +1014,7 @@ export async function POST(req: NextRequest) {
         if (!order.shopify_order_id) f.channel = channel;
         // Optional tracking number, editable once the parcel is shipped.
         let tracking: string | null | undefined = undefined;
-        if (d.tracking !== undefined && f.stage === "Expédiée") {
+        if (d.tracking !== undefined && f.stage !== "À confirmer" && f.stage !== "En production" && f.stage !== "À livrer") {
           tracking = String(d.tracking || "").trim().slice(0, 80) || null;
           f.tracking = tracking || undefined;
         }

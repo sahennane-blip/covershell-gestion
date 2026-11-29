@@ -2,7 +2,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { X, Phone, MessageCircle, Pencil, History } from "lucide-react";
 import {
-  orderEditableStages,
+  anyEditStages,
+  settledStages,
   productEditableStages,
 } from "@/lib/workflow";
 import {
@@ -113,8 +114,11 @@ export default function OrderDrawer({
   const [notice, setNotice] = useState("");
   const [events, setEvents] = useState<Event[] | null>(null);
   const items = itemsOf(order, flow);
-  const editable = !!flow?.simple && orderEditableStages.includes(stage);
-  const productsEditable = editable && productEditableStages.includes(stage);
+  const editable = !!flow?.simple && anyEditStages.includes(stage);
+  // Products (design, collection, model, quantity) can be corrected at every step.
+  const productsEditable = editable;
+  // Adding / removing lines only before production (afterwards: "Ajouter un produit").
+  const linesFree = editable && productEditableStages.includes(stage);
   const wa = waLink(order.phone);
 
   useEffect(() => {
@@ -217,7 +221,9 @@ export default function OrderDrawer({
             <EditForm
               row={row}
               items={items}
-              tracking={stage === "Expédiée" ? flow.tracking || "" : undefined}
+              tracking={["À confirmer", "En production", "À livrer"].includes(stage) ? undefined : flow.tracking || ""}
+              stage={stage}
+              linesFree={linesFree}
               productsEditable={productsEditable}
               busy={busy}
               onCancel={() => setEditing(false)}
@@ -670,6 +676,8 @@ function EditForm({
   row,
   items,
   tracking,
+  stage,
+  linesFree,
   productsEditable,
   busy,
   onCancel,
@@ -678,6 +686,8 @@ function EditForm({
   row: Row;
   items: Item[];
   tracking?: string;
+  stage: string;
+  linesFree: boolean;
   productsEditable: boolean;
   busy: boolean;
   onCancel: () => void;
@@ -697,6 +707,9 @@ function EditForm({
   const set = (k: number, patch: Partial<Item>) =>
     setLines(lines.map((l, j) => (j === k ? { ...l, ...patch } : l)));
   const collectionFor = useMemo(() => catalog.collectionFor, [catalog]);
+  const settled = settledStages.includes(stage);
+  const produced = ["À livrer", "Expédiée"].includes(stage);
+  const [remake, setRemake] = useState(true);
   return (
     <form
       className="stack edit-form"
@@ -706,6 +719,7 @@ function EditForm({
         onSave({
           ...v,
           ...(productsEditable ? { lines } : {}),
+          ...(produced ? { remake } : {}),
         });
       }}
     >
@@ -731,12 +745,13 @@ function EditForm({
             min="1"
             step="0.01"
             required
+            disabled={settled}
             defaultValue={order.subtotal ?? order.amount - (order.shippingFee ?? 0)}
           />
         </label>
         <label>
           Livraison (DH)
-          <input name="shippingFee" type="number" min="0" step="0.01" defaultValue={order.shippingFee ?? 0} />
+          <input name="shippingFee" type="number" min="0" step="0.01" disabled={settled} defaultValue={order.shippingFee ?? 0} />
         </label>
         {tracking !== undefined && (
           <label>
@@ -744,7 +759,7 @@ function EditForm({
             <input name="tracking" defaultValue={tracking} maxLength={80} placeholder="Ex. TW123456789" />
           </label>
         )}
-        {!order.shopifyOrderId && (
+        {!order.shopifyOrderId && !settled && (
           <label>
             Canal
             <select name="channel" defaultValue={order.channel}>
@@ -763,11 +778,21 @@ function EditForm({
         <textarea name="comment" rows={2} maxLength={2000} defaultValue={order.comment || ""} />
       </label>
       <h3>Produits</h3>
-      {!productsEditable && (
+      {settled && (
         <p className="muted">
-          Produits déjà fabriqués : seuls les coordonnées et le montant sont
-          modifiables.
+          Commande déjà livrée ou retournée : corrections d’enregistrement
+          uniquement (stock et montant encaissé inchangés).
         </p>
+      )}
+      {produced && (
+        <label className="check-line">
+          <input type="checkbox" checked={remake} onChange={(e) => setRemake(e.target.checked)} />
+          <span>
+            Refabriquer ce qui change : un nouveau modèle ou une quantité en plus
+            consomme les pochettes vierges correspondantes. Décochez pour une
+            simple correction d’erreur de saisie.
+          </span>
+        </label>
       )}
       {lines.map((l, k) => (
         <div className="line-editor" key={k}>
@@ -816,7 +841,7 @@ function EditForm({
               onChange={(e) => set(k, { quantity: Number(e.target.value) })}
             />
           </label>
-          {productsEditable && lines.length > 1 && (
+          {linesFree && lines.length > 1 && (
             <button
               type="button"
               className="textbutton danger"
@@ -827,7 +852,7 @@ function EditForm({
           )}
         </div>
       ))}
-      {productsEditable && (
+      {linesFree && (
         <button
           type="button"
           className="smallbutton"

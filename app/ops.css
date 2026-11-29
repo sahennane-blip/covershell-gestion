@@ -237,3 +237,15 @@ details.panel[open]>summary{margin-bottom:14px}
 @media(max-width:760px){.update-bar{bottom:84px;width:calc(100% - 24px);justify-content:space-between}}
 .tracking-form input{flex:1;min-width:160px;border:1px solid #d9d3ca;border-radius:10px;padding:8px 10px;font:inherit}
 .tracking-form .button-row .primary,.tracking-form .button-row .ghost{min-height:38px}
+
+.check-line {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2, #f3efe6);
+  font-weight: 500;
+  line-height: 1.4;
+}
+.check-line input { width: 18px; height: 18px; margin-top: 2px; flex: none; }
