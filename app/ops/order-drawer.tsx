@@ -217,6 +217,7 @@ export default function OrderDrawer({
             <EditForm
               row={row}
               items={items}
+              tracking={stage === "Expédiée" ? flow.tracking || "" : undefined}
               productsEditable={productsEditable}
               busy={busy}
               onCancel={() => setEditing(false)}
@@ -668,6 +669,7 @@ function StageActions({
 function EditForm({
   row,
   items,
+  tracking,
   productsEditable,
   busy,
   onCancel,
@@ -675,6 +677,7 @@ function EditForm({
 }: {
   row: Row;
   items: Item[];
+  tracking?: string;
   productsEditable: boolean;
   busy: boolean;
   onCancel: () => void;
@@ -735,6 +738,12 @@ function EditForm({
           Livraison (DH)
           <input name="shippingFee" type="number" min="0" step="0.01" defaultValue={order.shippingFee ?? 0} />
         </label>
+        {tracking !== undefined && (
+          <label>
+            N° de suivi (facultatif)
+            <input name="tracking" defaultValue={tracking} maxLength={80} placeholder="Ex. TW123456789" />
+          </label>
+        )}
         {!order.shopifyOrderId && (
           <label>
             Canal

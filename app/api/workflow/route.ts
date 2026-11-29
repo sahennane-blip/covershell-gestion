@@ -872,6 +872,7 @@ export async function POST(req: NextRequest) {
           comment: order.comment,
           amount: order.amount,
           channel: order.channel,
+          tracking: f.tracking || null,
           lines: f.lines.map((l) => ({
             title: cleanLabel(l.title, 180),
             collection: cleanLabel(l.collection, 80) || "Hors collection",
@@ -965,6 +966,12 @@ export async function POST(req: NextRequest) {
           id,
         );
         if (!order.shopify_order_id) f.channel = channel;
+        // Optional tracking number, editable once the parcel is shipped.
+        let tracking: string | null | undefined = undefined;
+        if (d.tracking !== undefined && f.stage === "Expédiée") {
+          tracking = String(d.tracking || "").trim().slice(0, 80) || null;
+          f.tracking = tracking || undefined;
+        }
         f.editedAt = now;
         const after = {
           customer,
@@ -974,6 +981,7 @@ export async function POST(req: NextRequest) {
           comment,
           amount,
           channel,
+          tracking,
           lines: changedLines
             ? f.lines.map((l) => ({
                 title: l.title,

@@ -132,6 +132,8 @@ with tempfile.TemporaryDirectory(prefix='covershell-ops-') as tmp:
   assert o['amount']==279 and o['subtotal']==279,o
   assert db.execute("SELECT quantity FROM inventory WHERE item='Pochette vierge iPhone 14 2D'").fetchone()[0]==before-1
   act(h,'setTracking',tracking='TW-999');assert flow(h)['tracking']=='TW-999'
+  o=order(h);act(h,'simpleEdit',customer=o['customer'],phone=o.get('phone') or '0612345678',deliveryAddress=(o.get('deliveryAddress') or o.get('delivery_address') or 'Rue 1, Casablanca'),city=o.get('city') or '',comment='',subtotal=279,shippingFee=0,tracking='TW-998')
+  assert flow(h)['tracking']=='TW-998',flow(h)
   act(h,'simpleDeliver',result='delivered');assert flow(h)['cashCollected']==279
   act(h,'setTracking',tracking='TW-1000');assert flow(h)['tracking']=='TW-1000' and flow(h)['stage']=='Espèces à remettre'
   assert 'Aucune' in fail(h,'setTracking',tracking='TW-1000')
