@@ -650,7 +650,7 @@ export async function POST(req: NextRequest) {
         } else throw Error("Résultat invalide.");
       } else if (action === "setCourier") {
         // Fix the courier of a shipped / delivered / returned order (fees recomputed).
-        assertStage(f, ["Expédiée", "Espèces à remettre", "Retour en cours"]);
+        assertStage(f, ["Expédiée", "Espèces à remettre", "Clôturée", "Retour en cours"]);
         if (f.settlementId)
           throw Error("Commande déjà incluse dans un encaissement : livreur non modifiable.");
         const courier = (await courierList()).find((c) => c.name === d.courier);
@@ -661,7 +661,8 @@ export async function POST(req: NextRequest) {
           deliveryFee: f.deliveryFee ?? null,
         };
         f.courier = courier.name;
-        if (f.stage === "Espèces à remettre") {
+        if (f.stage === "Espèces à remettre" || f.stage === "Clôturée") {
+          // Closed: the money received stays as recorded (net of the courier fee).
           const cash =
             d.cash === undefined || d.cash === "" ? order.amount : Number(d.cash);
           if (!Number.isFinite(cash) || cash < 0 || cash > 100000)

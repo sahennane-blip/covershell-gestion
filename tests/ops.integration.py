@@ -182,6 +182,13 @@ with tempfile.TemporaryDirectory(prefix='covershell-ops-') as tmp:
   f=flow(y);assert order(y)['amount']==300 and f['cashCollected']==300 and f['cashReceived']==300,f
   act(y,'simpleEdit',**base,subtotal=310,shippingFee=0,adjustCash=False)
   f=flow(y);assert order(y)['amount']==310 and f['cashReceived']==300,f
+  # 8f. Courier fix on a closed order: received stays, nothing pending
+  g2=new('Client clos');act(g2,'simpleConfirm');act(g2,'simpleProduce',checked=True);act(g2,'simpleDeliver',courier='Wael',result='delivered',cash=166,reason='net')
+  act(g2,'cash',email=WAEL,cash=166);assert flow(g2)['stage']=='Clôturée'
+  p0=ok('/api/data')['finance']['pendingCollection']
+  act(g2,'setCourier',courier='TAWSSIL',cash=199)
+  f=flow(g2);assert f['courier']=='TAWSSIL' and f['cashCollected']==199 and f['deliveryFee']==33 and f['cashReceived']==166,f
+  assert ok('/api/data')['finance']['pendingCollection']==p0
   # 9. Courier management and permissions
   ok('/api/workflow',dict(action='courier',name='Amana',kind='company',zone='hors-casablanca',feePerDelivered=30,feePerReturn=10))
   assert any(x['name']=='Amana' and x['fee_per_delivered']==30 for x in state()['couriers'])

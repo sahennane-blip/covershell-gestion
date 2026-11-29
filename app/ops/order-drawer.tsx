@@ -264,12 +264,12 @@ export default function OrderDrawer({
                 {flow?.courier &&
                   (flow.simple &&
                   !flow.settlementId &&
-                  ["Expédiée", "Espèces à remettre", "Retour en cours"].includes(stage) ? (
+                  ["Expédiée", "Espèces à remettre", "Clôturée", "Retour en cours"].includes(stage) ? (
                     <CourierField
                       key={flow.revision + ":c"}
                       current={flow.courier}
                       couriers={couriers}
-                      delivered={stage === "Espèces à remettre"}
+                      delivered={stage === "Espèces à remettre" || stage === "Clôturée"}
                       returned={stage === "Retour en cours"}
                       amount={order.amount}
                       cash={flow.cashCollected ?? order.amount}
