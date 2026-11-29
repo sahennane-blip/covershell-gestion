@@ -239,13 +239,31 @@ export async function POST(req: NextRequest) {
       log(null, { recipe });
     } else if (action === "seedUnit") {
       if (!operators.includes(actor))
-        throw Error("Stock initial : Saad ou Kaoutar.");
+        throw Error("Stock fini : réservé à Saad, Ayman et Wael.");
       let ref: string,
         productId: string | null = null,
         productName: string | null = null,
         collectionId: string | null = null,
         collectionName: string | null = null;
-      if (d.productId) {
+      if (d.productName !== undefined) {
+        // Free name and collection (catalogue suggestions can be renamed).
+        const name = requiredText(cleanLabel(d.productName, 180), "Nom de la pochette", 180);
+        if (!["2D", "3D"].includes(d.type)) throw Error("Type invalide.");
+        ref = designKey(name);
+        productName = name;
+        collectionName = cleanLabel(d.collectionName, 80) || "Hors collection";
+        try {
+          const catalog = await storeCatalog(
+            (env as unknown as Record<string, string>).SHOPIFY_CATALOG_BASE_URL || undefined,
+          );
+          const p = catalog.products.find((x) => designKey(x.title) === ref);
+          const c = catalog.collections.find(
+            (x) => x.title.toLowerCase() === collectionName!.toLowerCase(),
+          );
+          productId = p?.id || null;
+          collectionId = c?.id || null;
+        } catch {}
+      } else if (d.productId) {
         const catalog = await storeCatalog(
             (env as unknown as Record<string, string>)
               .SHOPIFY_CATALOG_BASE_URL || undefined,

@@ -240,6 +240,13 @@ with tempfile.TemporaryDirectory(prefix='covershell-ops-') as tmp:
   m=next(i for i in ok('/api/incomes')['incomes'] if i['label']=='Vente machine')
   ok('/api/incomes',dict(action='delete',id=m['id'],revision=m['revision']))
   assert ok('/api/data')['finance']['indicativeBalance']==b0
+  # 13. Finished stock with a free name and collection (renamed / new design)
+  ok('/api/workflow',dict(action='seedUnit',productName='  Bella   Gatta (v2) ',collectionName='Cats',model='iPhone 15 Pro',type='2D',quantity=2,location='Bac Z'))
+  r=db.execute("SELECT product_name,collection_name,artwork_ref,COUNT(*) FROM finished_units WHERE location='Bac Z'").fetchone()
+  assert r[0]=='Bella Gatta (v2)' and r[1]=='Cats' and r[3]==2,r
+  ok('/api/workflow',dict(action='seedUnit',productName='Nouveau design',collectionName='',model='iPhone 14',type='2D',quantity=1,location='Bac Y'))
+  assert db.execute("SELECT collection_name FROM finished_units WHERE location='Bac Y'").fetchone()[0]=='Hors collection'
+  assert req('/api/workflow',dict(action='seedUnit',productName='',model='iPhone 14',type='2D',quantity=1,location='Bac Y'))[0]==400
   print('PASS part 1: edit+history, no-answer, cancel, TAWSSIL fee + bank settlement, returns to stock, couriers, Shopify webhook')
  finally:
   stop(worker)

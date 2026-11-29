@@ -14,8 +14,8 @@ export default function FinishedStockForm({
     }),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
-    [productId, setProductId] = useState(""),
-    [collectionId, setCollectionId] = useState("");
+    [name, setName] = useState(""),
+    [collection, setCollection] = useState("");
   const load = async () => {
     setLoading(true);
     setError("");
@@ -25,7 +25,7 @@ export default function FinishedStockForm({
       if (!r.ok) throw Error(data.error);
       setCatalog(data);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Catalogue indisponible.");
+      setError("Suggestions du catalogue indisponibles : écrivez le nom et la collection à la main.");
     } finally {
       setLoading(false);
     }
@@ -33,10 +33,15 @@ export default function FinishedStockForm({
   useEffect(() => {
     void load();
   }, []);
-  const product = catalog.products.find((p) => p.id === productId),
-    collections = catalog.collections.filter((c) =>
-      product?.collectionIds.includes(c.id),
-    );
+  // Picking a known product pre-fills its collection; both stay editable.
+  const onName = (v: string) => {
+    setName(v);
+    const p = catalog.products.find((x) => x.title.toLowerCase() === v.trim().toLowerCase());
+    if (p) {
+      const c = catalog.collections.find((x) => p.collectionIds.includes(x.id));
+      setCollection(c?.title || "Hors collection");
+    }
+  };
   return (
     <>
       {error && (
@@ -52,58 +57,51 @@ export default function FinishedStockForm({
       >
         Actualiser les produits et collections
       </button>
-      {loading ? (
-        <p className="muted">Chargement du catalogue CoverShell…</p>
-      ) : (
+      {loading && <p className="muted">Chargement des suggestions du catalogue…</p>}
+      {(
         <form
           className="entrygrid"
           onSubmit={(e) => {
             e.preventDefault();
             onSave({
               ...Object.fromEntries(new FormData(e.currentTarget)),
-              productId,
-              collectionId,
+              productName: name,
+              collectionName: collection,
             });
           }}
         >
           <label>
-            Produit actif de la boutique
-            <select
+            Nom de la pochette
+            <input
               required
-              disabled={busy || !!error}
-              value={productId}
-              onChange={(e) => {
-                const p = catalog.products.find((p) => p.id === e.target.value);
-                setProductId(e.target.value);
-                setCollectionId(p?.collectionIds[0] || "none");
-              }}
-            >
-              <option value="">Choisir un produit</option>
+              list="finished-products"
+              disabled={busy}
+              value={name}
+              maxLength={180}
+              placeholder="Choisir ou écrire un nom"
+              onChange={(e) => onName(e.target.value)}
+            />
+            <datalist id="finished-products">
               {catalog.products.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.title}
-                </option>
+                <option key={p.id} value={p.title} />
               ))}
-            </select>
+            </datalist>
           </label>
           <label>
             Collection
-            <select
-              required
-              disabled={busy || !product}
-              value={collectionId}
-              onChange={(e) => setCollectionId(e.target.value)}
-            >
-              <option value="">Choisir une collection</option>
-              {collections.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title}
-                </option>
+            <input
+              list="finished-collections"
+              disabled={busy}
+              value={collection}
+              maxLength={80}
+              placeholder="Choisir ou écrire (vide = Hors collection)"
+              onChange={(e) => setCollection(e.target.value)}
+            />
+            <datalist id="finished-collections">
+              {catalog.collections.map((c) => (
+                <option key={c.id} value={c.title} />
               ))}
-              {product && !collections.length && (
-                <option value="none">Hors collection</option>
-              )}
-            </select>
+            </datalist>
           </label>
           <label>
             Modèle exact
@@ -124,7 +122,7 @@ export default function FinishedStockForm({
             Emplacement
             <input name="location" required />
           </label>
-          <button disabled={busy || !!error || !product} className="primary">
+          <button disabled={busy || !name.trim()} className="primary">
             Enregistrer le stock initial
           </button>
         </form>
