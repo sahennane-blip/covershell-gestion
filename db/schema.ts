@@ -21,6 +21,7 @@ export const orders = sqliteTable(
     gatewaySeq: integer("gateway_seq"),
     customer: text("customer").notNull(),
     deliveryAddress: text("delivery_address"),
+    city: text("city"),
     comment: text("comment"),
     collection: text("collection").notNull(),
     design: text("design").notNull(),
@@ -121,3 +122,27 @@ export const associateContributionEvents = sqliteTable(
     createdAt: text("created_at").notNull(),
   },
 );
+
+export const couriers = sqliteTable("couriers", {
+  name: text("name").primaryKey(),
+  // internal = own driver paying cash; company = delivery company (bank transfer)
+  kind: text("kind").notNull().default("internal"),
+  feePerDelivered: real("fee_per_delivered").notNull().default(0),
+  feePerReturn: real("fee_per_return").notNull().default(0),
+  zone: text("zone").notNull().default("casablanca"),
+  active: integer("active").notNull().default(1),
+  sort: integer("sort").notNull().default(0),
+});
+export const settlements = sqliteTable("settlements", {
+  id: text("id").primaryKey(),
+  courier: text("courier").notNull(),
+  amount: real("amount").notNull(),
+  expected: real("expected").notNull(),
+  fees: real("fees").notNull().default(0),
+  orderCount: integer("order_count").notNull(),
+  reference: text("reference"),
+  note: text("note"),
+  account: text("account").notNull(),
+  actor: text("actor").notNull(),
+  createdAt: text("created_at").notNull(),
+});

@@ -30,6 +30,18 @@ export type Flow = {
   reworkLine?: number;
   reused?: number;
   legacy?: boolean;
+  // Simplified tracking v2 additions
+  shippedAt?: string;
+  tracking?: string;
+  deliveryFee?: number;
+  cancelledAt?: string;
+  returnedAt?: string;
+  returnClosedAt?: string;
+  attempts?: number;
+  lastAttemptAt?: string;
+  settlementId?: string;
+  settledAt?: string;
+  editedAt?: string;
 };
 export const roles: Record<string, string[]> = {
   map: ["Kaoutar", "Saad"],
@@ -124,7 +136,7 @@ export function summaryStatus(stage: string) {
   if (["Contrôle qualité", "À emballer", "En emballage"].includes(stage))
     return "En production";
   if (["À attribuer", "À livrer"].includes(stage)) return "À livrer";
-  if (stage === "En livraison") return stage;
+  if (stage === "En livraison" || stage === "Expédiée") return "En livraison";
   if (["Espèces à remettre", "Clôturée"].includes(stage)) return "Livrée";
   if (
     stage.startsWith("Retour") ||
@@ -299,3 +311,63 @@ export const simpleStages = [
   { stage: "Espèces à remettre", tab: "Remises", label: "Montants à remettre" },
   { stage: "Clôturée", tab: "Clôturées", label: "Clôturées" },
 ];
+
+/** Board columns for the live operations view (tracking v2). */
+export const boardStages = [
+  { stage: "À confirmer", label: "À confirmer", short: "Confirmer" },
+  { stage: "En production", label: "En production", short: "Production" },
+  { stage: "À livrer", label: "Prêtes à expédier", short: "Prêtes" },
+  { stage: "Expédiée", label: "En livraison", short: "Livraison" },
+  { stage: "Espèces à remettre", label: "À encaisser", short: "Encaisser" },
+] as const;
+export const closedStages = ["Clôturée", "Annulée", "Retour clôturé"];
+export const returnStage = "Retour en cours";
+/** Stages where product lines may still be edited (nothing produced yet). */
+export const productEditableStages = ["À confirmer", "En production"];
+/** Stages where contact and amount may still be edited (not yet delivered). */
+export const orderEditableStages = [
+  "À confirmer",
+  "En production",
+  "À livrer",
+  "Expédiée",
+];
+
+const strip = (s: string) =>
+  s
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+/** True when a city/address looks like Casablanca (incl. common spellings). */
+export function isCasablanca(text?: string | null) {
+  const t = strip(String(text || ""));
+  if (!t.trim()) return true;
+  return /\b(casa|casablanca|dar\s*el\s*beida|ain\s*sebaa|sidi\s*maarouf|maarif|bouskoura|hay\s*hassani|ain\s*chock|sidi\s*bernoussi|anfa|bourgogne|oulfa|californie)\b/.test(
+    t,
+  );
+}
+/** Clean label: trims, collapses spaces, capitalises first letter. */
+export function cleanLabel(value: unknown, max = 120) {
+  const s = String(value ?? "")
+    .normalize("NFC")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+  return s ? s[0].toUpperCase() + s.slice(1) : s;
+}
+/** Grouping key so "Personnalisée", "personnalisee " count together. */
+export const labelKey = (value: unknown) =>
+  strip(String(value ?? ""))
+    .replace(/\s+/g, " ")
+    .trim();
+/** iPhone model normalisation: "13 pro max" -> "iPhone 13 Pro Max". */
+export function cleanModel(value: unknown) {
+  const raw = String(value ?? "").trim();
+  const m = raw.match(/(?:iphone\s*)?(\d{2})\s*(pro\s*max|pro|plus|mini|air)?/i);
+  if (!m) return cleanLabel(raw, 80);
+  const variant = (m[2] || "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .replace("Mini", "mini");
+  return ("iPhone " + m[1] + (variant ? " " + variant : "")).trim();
+}

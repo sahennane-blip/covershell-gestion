@@ -1,0 +1,799 @@
+"use client";
+import React, { useEffect, useMemo, useState } from "react";
+import { X, Phone, MessageCircle, Pencil, History } from "lucide-react";
+import {
+  orderEditableStages,
+  productEditableStages,
+} from "@/lib/workflow";
+import {
+  ago,
+  dateTime,
+  itemsOf,
+  missingInfo,
+  money,
+  ref,
+  sourceOf,
+  stageLabel,
+  stageTone,
+  suggestCourier,
+  outsideCasa,
+  type Courier,
+  type Item,
+  type Row,
+} from "./shared";
+import type { Ops } from "./use-ops";
+import { useCatalog, CatalogLists } from "./catalog";
+
+const MODELS = Array.from({ length: 8 }, (_, i) => i + 11).flatMap((n) => [
+  `iPhone ${n}`,
+  ...(n >= 12 && n <= 13 ? [`iPhone ${n} mini`] : []),
+  ...(n >= 14 && n !== 17 ? [`iPhone ${n} Plus`] : []),
+  ...(n === 17 ? ["iPhone Air"] : []),
+  `iPhone ${n} Pro`,
+  `iPhone ${n} Pro Max`,
+]);
+export const modelOptions = MODELS;
+
+export function waLink(phone?: string | null) {
+  if (!phone) return null;
+  let d = phone.replace(/\D/g, "");
+  if (d.startsWith("00")) d = d.slice(2);
+  if (d.startsWith("0")) d = "212" + d.slice(1);
+  if (d.length < 9) return null;
+  return "https://wa.me/" + d;
+}
+
+type Event = {
+  id: string;
+  action: string;
+  actor: string;
+  detail: string;
+  created_at: string;
+};
+const actionLabel: Record<string, string> = {
+  simpleConfirm: "Confirmée",
+  simpleMap: "Produits précisés",
+  simpleProduce: "Produite",
+  simpleShip: "Expédiée",
+  simpleDeliver: "Livraison",
+  cash: "Remise reçue",
+  settle: "Encaissée",
+  simpleEdit: "Modifiée",
+  simpleNoAnswer: "Pas de réponse",
+  simpleCancel: "Annulée",
+  simpleReturn: "Retour réceptionné",
+  simpleReship: "Renvoyée",
+  simpleUnconfirm: "Remise à confirmer",
+};
+const fieldLabel: Record<string, string> = {
+  customer: "Client",
+  phone: "Téléphone",
+  deliveryAddress: "Adresse",
+  city: "Ville",
+  comment: "Commentaire",
+  amount: "Montant",
+  channel: "Canal",
+  lines: "Produits",
+};
+const show = (v: unknown) =>
+  Array.isArray(v)
+    ? v
+        .map(
+          (l: any) =>
+            `${l.quantity}× ${l.title} · ${l.model} · ${l.type}`,
+        )
+        .join(" / ")
+    : v === null || v === undefined || v === ""
+      ? "—"
+      : String(v);
+
+export default function OrderDrawer({
+  row,
+  ops,
+  onClose,
+}: {
+  row: Row;
+  ops: Ops;
+  onClose: () => void;
+}) {
+  const { order, flow, stage } = row;
+  const couriers = ops.data.couriers;
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [events, setEvents] = useState<Event[] | null>(null);
+  const items = itemsOf(order, flow);
+  const editable = !!flow?.simple && orderEditableStages.includes(stage);
+  const productsEditable = editable && productEditableStages.includes(stage);
+  const wa = waLink(order.phone);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const loadHistory = async () => {
+    const r = await fetch("/api/workflow?order=" + order.id, {
+      cache: "no-store",
+    });
+    const d = (await r.json()) as { events: Event[] };
+    setEvents(d.events || []);
+  };
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset while refetching
+    setEvents(null);
+    void loadHistory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order.id, flow?.revision]);
+
+  const run = async (action: string, values: Record<string, unknown> = {}) => {
+    if (!flow || busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await ops.act(flow, action, values);
+      setNotice("Enregistré.");
+      setEditing(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Action impossible.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const form =
+    (action: string, map?: (v: Record<string, any>) => Record<string, unknown>) =>
+    (e: React.FormEvent<HTMLFormElement>) => {
+      e.preventDefault();
+      const v = Object.fromEntries(new FormData(e.currentTarget)) as Record<
+        string,
+        any
+      >;
+      void run(action, map ? map(v) : v);
+    };
+
+  return (
+    <div className="drawer-backdrop" onMouseDown={onClose}>
+      <aside
+        className="drawer"
+        role="dialog"
+        aria-label={"Commande " + ref(order)}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <header className="drawer-head">
+          <div>
+            <div className="drawer-ref">
+              {ref(order)}
+              <span className={"pill " + (stageTone[stage] || "")}>
+                {stageLabel[stage] || stage}
+              </span>
+            </div>
+            <h2>{order.customer}</h2>
+            <div className="drawer-meta">
+              <span className="pill tone-outline">{sourceOf(order)}</span>
+              <span>Reçue {dateTime(order.createdAt)}</span>
+              {order.city && <span>· {order.city}</span>}
+            </div>
+          </div>
+          <button className="iconbutton" onClick={onClose} aria-label="Fermer">
+            <X size={20} />
+          </button>
+        </header>
+
+        <div className="drawer-body">
+          <div className="contact-row">
+            {order.phone && (
+              <a className="chip-link" href={"tel:" + order.phone.replace(/[^+\d]/g, "")}>
+                <Phone size={15} /> {order.phone}
+              </a>
+            )}
+            {wa && (
+              <a className="chip-link wa" href={wa} target="_blank" rel="noreferrer">
+                <MessageCircle size={15} /> WhatsApp
+              </a>
+            )}
+            {editable && !editing && (
+              <button className="chip-link" onClick={() => setEditing(true)}>
+                <Pencil size={15} /> Modifier
+              </button>
+            )}
+          </div>
+
+          {error && <p className="alert" role="alert">{error}</p>}
+          {notice && <p className="success" role="status">{notice}</p>}
+
+          {editing && flow ? (
+            <EditForm
+              row={row}
+              items={items}
+              productsEditable={productsEditable}
+              busy={busy}
+              onCancel={() => setEditing(false)}
+              onSave={(values) => run("simpleEdit", values)}
+            />
+          ) : (
+            <>
+              <section className="drawer-section">
+                <div className="kv">
+                  <span>Adresse</span>
+                  <strong className="prewrap">
+                    {order.deliveryAddress || "Non renseignée"}
+                  </strong>
+                </div>
+                <div className="kv">
+                  <span>Montant</span>
+                  <strong>{money(order.amount)}</strong>
+                </div>
+                {order.comment && (
+                  <div className="kv">
+                    <span>Commentaire</span>
+                    <strong className="prewrap">{order.comment}</strong>
+                  </div>
+                )}
+                {flow?.courier && (
+                  <div className="kv">
+                    <span>Livreur</span>
+                    <strong>
+                      {flow.courier}
+                      {flow.tracking ? " · suivi " + flow.tracking : ""}
+                    </strong>
+                  </div>
+                )}
+                {flow?.reason && (
+                  <div className="kv">
+                    <span>Dernier motif</span>
+                    <strong>{flow.reason}</strong>
+                  </div>
+                )}
+              </section>
+              <section className="drawer-section">
+                <h3>Produits</h3>
+                {items.map((i, k) => (
+                  <div className="line-item" key={k}>
+                    <strong>
+                      {i.quantity} × {i.title}
+                    </strong>
+                    <span
+                      className={
+                        missingInfo([i]) ? "warn-text" : "muted-inline"
+                      }
+                    >
+                      {i.model || "Modèle ?"} · {i.type || "Type ?"}
+                      {i.collection ? " · " + i.collection : ""}
+                    </span>
+                  </div>
+                ))}
+              </section>
+            </>
+          )}
+
+          {!editing && flow?.simple && (
+            <StageActions
+              row={row}
+              items={items}
+              couriers={couriers}
+              busy={busy}
+              run={run}
+              form={form}
+              onEdit={() => setEditing(true)}
+            />
+          )}
+          {!flow?.simple && (
+            <p className="muted">
+              Ancienne commande : consultation uniquement (état conservé).
+            </p>
+          )}
+
+          <section className="drawer-section">
+            <h3>
+              <History size={16} /> Historique
+            </h3>
+            {events === null && <p className="muted">Chargement…</p>}
+            {events?.length === 0 && (
+              <p className="muted">Aucune action enregistrée.</p>
+            )}
+            <ol className="timeline">
+              {events?.map((e) => {
+                let d: any = {};
+                try {
+                  d = JSON.parse(e.detail);
+                } catch {}
+                return (
+                  <li key={e.id}>
+                    <div>
+                      <strong>{actionLabel[e.action] || e.action}</strong>
+                      <span className="muted-inline">
+                        {" "}
+                        · {e.actor} · {dateTime(e.created_at)}
+                      </span>
+                    </div>
+                    {d.after && (
+                      <ul className="diff">
+                        {Object.keys(d.after).map((k) => (
+                          <li key={k}>
+                            {fieldLabel[k] || k} : <s>{show(d.before?.[k])}</s>{" "}
+                            → {show(d.after[k])}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {!d.after && (d.reason || d.courier || d.cashReceived !== undefined) && (
+                      <small className="muted-inline">
+                        {[
+                          d.courier,
+                          d.cashCollected !== undefined && e.action === "simpleDeliver"
+                            ? "encaissé " + money(d.cashCollected)
+                            : "",
+                          d.cashReceived !== undefined &&
+                          ["cash", "settle"].includes(e.action)
+                            ? "reçu " + money(d.cashReceived)
+                            : "",
+                          d.reason,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </small>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+function StageActions({
+  row,
+  items,
+  couriers,
+  busy,
+  run,
+  form,
+  onEdit,
+}: {
+  row: Row;
+  items: Item[];
+  couriers: Courier[];
+  busy: boolean;
+  run: (a: string, v?: Record<string, unknown>) => Promise<void>;
+  form: (
+    a: string,
+    map?: (v: Record<string, any>) => Record<string, unknown>,
+  ) => (e: React.FormEvent<HTMLFormElement>) => void;
+  onEdit: () => void;
+}) {
+  const { order, flow, stage } = row;
+  const [more, setMore] = useState<string | null>(null);
+  const active = couriers.filter((c) => c.active);
+  const suggested = suggestCourier(order, couriers);
+  const missing = missingInfo(items);
+  if (!flow) return null;
+  const courier = couriers.find((c) => c.name === flow.courier);
+
+  return (
+    <section className="drawer-section actions-section">
+      <h3>Étape suivante</h3>
+      {stage === "À confirmer" && (
+        <>
+          <div className="button-row">
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => run("simpleConfirm")}
+            >
+              Client confirmé → production
+            </button>
+            <button
+              className="ghost"
+              disabled={busy}
+              onClick={() => run("simpleNoAnswer")}
+            >
+              Pas de réponse{flow.attempts ? ` (${flow.attempts})` : ""}
+            </button>
+          </div>
+          <p className="muted">
+            Changement de modèle ou de design demandé sur WhatsApp ?{" "}
+            <button className="textbutton" onClick={onEdit}>
+              Modifier la commande
+            </button>
+          </p>
+        </>
+      )}
+      {stage === "En production" && (
+        <form className="stack" onSubmit={form("simpleProduce", () => ({ checked: true }))}>
+          {missing && (
+            <p className="alert">
+              Précisez le modèle et le type (2D/3D) de chaque produit avant de
+              valider.{" "}
+              <button type="button" className="textbutton" onClick={onEdit}>
+                Modifier
+              </button>
+            </p>
+          )}
+          <label className="check-label">
+            <input type="checkbox" required /> Produits conformes et emballés
+          </label>
+          <div className="button-row">
+            <button className="primary" disabled={busy || missing}>
+              Produite → prête à expédier
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              disabled={busy}
+              onClick={() => run("simpleUnconfirm")}
+            >
+              Remettre à confirmer
+            </button>
+          </div>
+        </form>
+      )}
+      {stage === "À livrer" && (
+        <form className="stack" onSubmit={form("simpleShip")}>
+          <div className="grid2">
+            <label>
+              Livreur
+              <select name="courier" required defaultValue={flow.courier || suggested || ""}>
+                <option value="">Choisir</option>
+                {active.map((c) => (
+                  <option key={c.name} value={c.name}>
+                    {c.name}
+                    {c.kind === "company" ? " (société)" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              N° de suivi (facultatif)
+              <input name="tracking" maxLength={80} placeholder="Ex. TW123456" />
+            </label>
+          </div>
+          {outsideCasa(order) && (
+            <p className="muted">Hors Casablanca : TAWSSIL est proposé.</p>
+          )}
+          <button className="primary" disabled={busy}>
+            Remis au livreur → en livraison
+          </button>
+        </form>
+      )}
+      {stage === "Expédiée" && (
+        <>
+          <form
+            className="stack"
+            onSubmit={form("simpleDeliver", (v) => ({ ...v, result: "delivered" }))}
+          >
+            <div className="grid2">
+              <label>
+                Montant encaissé (DH)
+                <input
+                  name="cash"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  defaultValue={order.amount}
+                  required
+                />
+              </label>
+              <label>
+                Motif si montant différent
+                <input name="reason" maxLength={500} />
+              </label>
+            </div>
+            {courier?.kind === "company" && (
+              <p className="muted">
+                Frais {courier.name} : {money(courier.fee_per_delivered)} déduits du
+                virement.
+              </p>
+            )}
+            <button className="primary" disabled={busy}>
+              Livrée et payée
+            </button>
+          </form>
+          <div className="button-row">
+            <button className="ghost" onClick={() => setMore(more === "nd" ? null : "nd")}>
+              Pas livrée, à repasser
+            </button>
+            <button className="ghost danger" onClick={() => setMore(more === "ret" ? null : "ret")}>
+              Retour (refusée)
+            </button>
+          </div>
+          {more === "nd" && (
+            <form
+              className="stack"
+              onSubmit={form("simpleDeliver", (v) => ({ ...v, result: "notDelivered" }))}
+            >
+              <label>
+                Motif
+                <input name="reason" required maxLength={500} placeholder="Client absent, téléphone éteint…" />
+              </label>
+              <button className="primary" disabled={busy}>Enregistrer</button>
+            </form>
+          )}
+          {more === "ret" && (
+            <form
+              className="stack"
+              onSubmit={form("simpleDeliver", (v) => ({ ...v, result: "returned" }))}
+            >
+              <label>
+                Motif du retour
+                <input name="reason" required maxLength={500} placeholder="Refusée, injoignable…" />
+              </label>
+              <button className="primary danger-bg" disabled={busy}>
+                Confirmer le retour
+              </button>
+            </form>
+          )}
+        </>
+      )}
+      {stage === "Espèces à remettre" && (
+        <form className="stack" onSubmit={form("cash")}>
+          <p>
+            {flow.courier} doit remettre{" "}
+            <strong>
+              {money((flow.cashCollected || 0) - (flow.deliveryFee || 0))}
+            </strong>
+            {flow.deliveryFee ? ` (frais ${money(flow.deliveryFee)} déduits)` : ""}.
+          </p>
+          <div className="grid2">
+            <label>
+              Montant reçu (DH)
+              <input
+                name="cash"
+                type="number"
+                min="0"
+                step="0.01"
+                required
+                defaultValue={(flow.cashCollected || 0) - (flow.deliveryFee || 0)}
+              />
+            </label>
+            <label>
+              Motif d’un écart
+              <input name="reason" maxLength={500} />
+            </label>
+          </div>
+          <button className="primary" disabled={busy}>
+            Reçu → clôturer
+          </button>
+          <p className="muted">Plusieurs commandes ? Utilisez Encaissements.</p>
+        </form>
+      )}
+      {stage === "Retour en cours" && (
+        <>
+          <form
+            className="stack"
+            onSubmit={form("simpleReturn", (v) => ({
+              ...v,
+              resalable: v.resalable === "on",
+            }))}
+          >
+            <label className="check-label">
+              <input type="checkbox" name="resalable" defaultChecked /> Pochettes
+              en bon état (remises en stock fini)
+            </label>
+            <label>
+              Emplacement de rangement
+              <input name="location" defaultValue="Atelier" maxLength={120} />
+            </label>
+            <button className="primary" disabled={busy}>
+              Retour réceptionné → clôturer
+            </button>
+          </form>
+          <form className="stack" onSubmit={form("simpleReship")}>
+            <label>
+              Ou renvoyer au client — motif
+              <input name="reason" required maxLength={500} placeholder="Client rappelé, nouvelle date…" />
+            </label>
+            <button className="ghost" disabled={busy}>Renvoyer (prête à expédier)</button>
+          </form>
+        </>
+      )}
+      {["À confirmer", "En production", "À livrer"].includes(stage) && (
+        <details className="danger-zone">
+          <summary>Annuler la commande</summary>
+          <form className="stack" onSubmit={form("simpleCancel")}>
+            <label>
+              Motif
+              <input name="reason" required maxLength={500} placeholder="Client a annulé, doublon…" />
+            </label>
+            {stage === "À livrer" && (
+              <label>
+                Emplacement des pochettes (remises en stock fini)
+                <input name="location" defaultValue="Atelier" maxLength={120} />
+              </label>
+            )}
+            <button className="primary danger-bg" disabled={busy}>
+              Annuler la commande
+            </button>
+          </form>
+        </details>
+      )}
+    </section>
+  );
+}
+
+function EditForm({
+  row,
+  items,
+  productsEditable,
+  busy,
+  onCancel,
+  onSave,
+}: {
+  row: Row;
+  items: Item[];
+  productsEditable: boolean;
+  busy: boolean;
+  onCancel: () => void;
+  onSave: (values: Record<string, unknown>) => void;
+}) {
+  const { order } = row;
+  const catalog = useCatalog();
+  const [lines, setLines] = useState<Item[]>(() =>
+    items.map((i) => ({
+      title: i.title,
+      collection: i.collection || "",
+      model: i.model === "À préciser" ? "" : i.model,
+      type: ["2D", "3D"].includes(i.type) ? i.type : "",
+      quantity: i.quantity,
+    })),
+  );
+  const set = (k: number, patch: Partial<Item>) =>
+    setLines(lines.map((l, j) => (j === k ? { ...l, ...patch } : l)));
+  const collectionFor = useMemo(() => catalog.collectionFor, [catalog]);
+  return (
+    <form
+      className="stack edit-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const v = Object.fromEntries(new FormData(e.currentTarget));
+        onSave({
+          ...v,
+          ...(productsEditable ? { lines } : {}),
+        });
+      }}
+    >
+      <CatalogLists catalog={catalog} />
+      <div className="grid2">
+        <label>
+          Client
+          <input name="customer" required defaultValue={order.customer} maxLength={120} />
+        </label>
+        <label>
+          Téléphone
+          <input name="phone" type="tel" defaultValue={order.phone || ""} maxLength={40} />
+        </label>
+        <label>
+          Ville
+          <input name="city" list="cities" defaultValue={order.city || ""} maxLength={80} />
+        </label>
+        <label>
+          Montant total (DH)
+          <input name="amount" type="number" min="1" step="0.01" required defaultValue={order.amount} />
+        </label>
+        {!order.shopifyOrderId && (
+          <label>
+            Canal
+            <select name="channel" defaultValue={order.channel}>
+              <option>WhatsApp</option>
+              <option>Vente directe</option>
+            </select>
+          </label>
+        )}
+      </div>
+      <label>
+        Adresse de livraison
+        <textarea name="deliveryAddress" required rows={2} maxLength={500} defaultValue={order.deliveryAddress || ""} />
+      </label>
+      <label>
+        Commentaire
+        <textarea name="comment" rows={2} maxLength={2000} defaultValue={order.comment || ""} />
+      </label>
+      <h3>Produits</h3>
+      {!productsEditable && (
+        <p className="muted">
+          Produits déjà fabriqués : seuls les coordonnées et le montant sont
+          modifiables.
+        </p>
+      )}
+      {lines.map((l, k) => (
+        <div className="line-editor" key={k}>
+          <label className="span2">
+            Design
+            <input
+              list="designs"
+              value={l.title}
+              disabled={!productsEditable}
+              required
+              onChange={(e) => {
+                const title = e.target.value;
+                const c = collectionFor(title);
+                set(k, { title, ...(c ? { collection: c } : {}) });
+              }}
+            />
+          </label>
+          <label>
+            Collection
+            <input
+              list="collections"
+              value={l.collection || ""}
+              disabled={!productsEditable}
+              onChange={(e) => set(k, { collection: e.target.value })}
+            />
+          </label>
+          <label>
+            Modèle
+            <input
+              list="models"
+              value={l.model}
+              disabled={!productsEditable}
+              required
+              placeholder="iPhone 15 Pro"
+              onChange={(e) => set(k, { model: e.target.value })}
+            />
+          </label>
+          <label>
+            Type
+            <select
+              value={l.type}
+              disabled={!productsEditable}
+              required
+              onChange={(e) => set(k, { type: e.target.value })}
+            >
+              <option value="">Choisir</option>
+              <option>2D</option>
+              <option>3D</option>
+            </select>
+          </label>
+          <label>
+            Qté
+            <input
+              type="number"
+              min="1"
+              max="99"
+              value={l.quantity}
+              disabled={!productsEditable}
+              onChange={(e) => set(k, { quantity: Number(e.target.value) })}
+            />
+          </label>
+          {productsEditable && lines.length > 1 && (
+            <button
+              type="button"
+              className="textbutton danger"
+              onClick={() => setLines(lines.filter((_, j) => j !== k))}
+            >
+              Retirer
+            </button>
+          )}
+        </div>
+      ))}
+      {productsEditable && (
+        <button
+          type="button"
+          className="smallbutton"
+          onClick={() =>
+            setLines([
+              ...lines,
+              { title: "", collection: "", model: "", type: "3D", quantity: 1 },
+            ])
+          }
+        >
+          + Ajouter un produit
+        </button>
+      )}
+      <div className="button-row sticky-actions">
+        <button className="primary" disabled={busy}>
+          Enregistrer les modifications
+        </button>
+        <button type="button" className="ghost" onClick={onCancel}>
+          Annuler
+        </button>
+      </div>
+    </form>
+  );
+}
+export { ago };

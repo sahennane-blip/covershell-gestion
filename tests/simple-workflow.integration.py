@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory(prefix='covershell-simple-') as tmp:
  cmd=['node','--import','./scripts/sites-env.mjs','./node_modules/wrangler/bin/wrangler.js']
  for file in sorted(glob.glob(str(ROOT/'drizzle/*.sql'))):
   subprocess.run(cmd+['d1','execute','DB','--local','--config','dist/server/wrangler.json','--persist-to',tmp,'--file',file],cwd=ROOT,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
- dbfile=next(p for p in pathlib.Path(tmp).rglob('*.sqlite') if 'd1' in str(p))
+ dbfile=next(p for p in pathlib.Path(tmp).rglob('*.sqlite') if 'd1' in str(p) and p.name!='metadata.sqlite')
  connection=sqlite3.connect(dbfile)
  connection.execute("INSERT INTO orders(id,manual_reference,customer,collection,design,model,type,amount,status,created_at) VALUES(90,'VD-0090','Historic','Old','Old','iPhone 13','2D',863,'En livraison','2026-01-01')")
  oldpayload=json.dumps({'stage':'En livraison','channel':'Vente directe','lines':[],'courier':'Ayman'})

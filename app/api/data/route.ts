@@ -9,9 +9,7 @@ import {
   workflowEvents,
   workflowSettings,
 } from "@/db/schema";
-import { cleanupRequestedTestData } from "@/lib/test-data-cleanup";
-import { cleanupRequestedOrders } from "@/lib/order-cleanup";
-import { blankStockType } from "@/lib/workflow";
+import { blankStockType, cleanLabel, cleanModel } from "@/lib/workflow";
 import { canDeleteExpense } from "@/lib/expense-permissions";
 import { financeSummary } from "@/lib/finance";
 import { expenseDetails } from "@/lib/expense-details";
@@ -22,8 +20,8 @@ import { syncShopifyOrders } from "@/lib/shopify-import";
 export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   try {
-    await cleanupRequestedOrders();
-    await cleanupRequestedTestData();
+    // One-off historical cleanups (cleanupRequestedOrders / cleanupRequestedTestData)
+    // were applied on the original database and are no longer run on every load.
     try {
       await syncShopifyOrders();
     } catch (e) {
@@ -105,15 +103,22 @@ export async function POST(req: NextRequest) {
       )
         throw Error("Champs invalides");
       const extras = JSON.parse(String(data.extraItems || "[]"));
+      if (!Array.isArray(extras)) throw Error("Produits invalides");
       const productItems = [
         {
-          title: String(data.design),
-          collection: String(data.collection),
-          model: String(data.model),
+          title: cleanLabel(data.design, 180),
+          collection: cleanLabel(data.collection, 80),
+          model: cleanModel(data.model),
           type: data.type,
           quantity: Number(data.quantity || 1),
         },
-        ...extras,
+        ...extras.map((i: any) => ({
+          ...i,
+          title: cleanLabel(i.title, 180),
+          collection: cleanLabel(i.collection, 80),
+          model: cleanModel(i.model),
+          quantity: Number(i.quantity),
+        })),
       ];
       if (
         !Array.isArray(extras) ||
@@ -150,10 +155,11 @@ export async function POST(req: NextRequest) {
             channel: data.channel === "WhatsApp" ? "WhatsApp" : "Vente directe",
             customer: String(data.customer).slice(0, 120),
             deliveryAddress: String(data.deliveryAddress || "").slice(0, 500),
+            city: cleanLabel(data.city, 80) || null,
             comment: String(data.comment || "").slice(0, 2000),
-            collection: String(data.collection).slice(0, 80),
-            design: String(data.design).slice(0, 120),
-            model: String(data.model).slice(0, 50),
+            collection: productItems[0].collection,
+            design: productItems[0].title.slice(0, 120),
+            model: productItems[0].model.slice(0, 50),
             type: data.type,
             amount: Number(data.amount),
             status: "À confirmer",

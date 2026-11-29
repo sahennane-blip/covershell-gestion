@@ -113,6 +113,13 @@
       "when": 1795885717508,
       "tag": "0015_chubby_preak",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1795913567724,
+      "tag": "0016_couriers_city_settlements",
+      "breakpoints": true
     }
   ]
 }

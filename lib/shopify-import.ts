@@ -2,6 +2,8 @@ import { env } from "cloudflare:workers";
 import { getDb } from "@/db";
 import { orders, workflowSettings } from "@/db/schema";
 import { shopifyPhone } from "@/lib/order-details";
+import { cleanLabel } from "@/lib/workflow";
+import { storeCatalog } from "@/lib/store-catalog";
 import { and, desc, eq, isNull, isNotNull } from "drizzle-orm";
 
 type Item = {
@@ -12,7 +14,7 @@ type Item = {
   quantity?: number;
   product_id?: number;
 };
-type Order = {
+export type Order = {
   phone?: string;
   id?: number;
   name?: string;
@@ -104,57 +106,7 @@ export async function syncShopifyOrders() {
         order.currency !== "MAD"
       )
         continue;
-      const amount = Number(order.total_price);
-      if (!Number.isFinite(amount) || amount < 0) continue;
-      const items = order.line_items.map((item) => {
-        const title = String(
-          item.title || item.name || "Produit Shopify",
-        ).slice(0, 180);
-        const variant = String(item.variant_title || "");
-        const sku = String(item.sku || "");
-        return {
-          title,
-          variant,
-          sku,
-          quantity: Math.max(1, Math.min(999, Number(item.quantity) || 1)),
-          model: modelFrom(title + " " + variant),
-          type: typeFrom(title + " " + variant + " " + sku),
-          collection: "Shopify",
-          productId: item.product_id || null,
-        };
-      });
-      const customer =
-        [
-          order.shipping_address?.first_name || order.customer?.first_name,
-          order.shipping_address?.last_name || order.customer?.last_name,
-        ]
-          .filter(Boolean)
-          .join(" ") || "Client Shopify";
-      const address =
-        addressFrom(order.shipping_address) ||
-        addressFrom(order.billing_address);
-      await db
-        .insert(orders)
-        .values({
-          trackingVersion: 2,
-          phone: shopifyPhone(order),
-          channel: "Shopify",
-          shopifyOrderId: String(order.id),
-          shopifyOrderName: String(order.name).slice(0, 80),
-          lineItems: JSON.stringify(items),
-          gatewaySeq: entry.id,
-          customer: customer.slice(0, 120),
-          deliveryAddress: address.slice(0, 500),
-          comment: String(order.note || "").slice(0, 2000),
-          collection: items[0]?.collection || "Shopify",
-          design: items[0]?.title || "Commande Shopify",
-          model: items[0]?.model || "À préciser",
-          type: items[0]?.type || "À préciser",
-          amount,
-          status: "À confirmer",
-          createdAt: order.created_at || new Date().toISOString(),
-        })
-        .onConflictDoNothing({ target: orders.shopifyOrderId });
+      await insertShopifyOrder(order, entry.id);
     } catch (e) {
       console.error("Shopify import row failed", entry.id, e);
       throw e;
@@ -209,4 +161,111 @@ async function backfillPhones(url: string, token: string) {
     after = next;
     if (data.orders.length < 100) return;
   }
+}
+
+/** Map one Shopify order payload to a CoverShell order (idempotent). */
+export async function insertShopifyOrder(order: Order, seq: number | null = null) {
+  const db = getDb();
+  if (
+    !order.id ||
+    !order.name ||
+    !Array.isArray(order.line_items) ||
+    order.currency !== "MAD"
+  )
+    return false;
+  const [ignoredRow] = await db
+    .select()
+    .from(workflowSettings)
+    .where(eq(workflowSettings.key, "ignored_shopify_order_ids"));
+  if (ignoredRow && (JSON.parse(ignoredRow.value) as string[]).includes(String(order.id)))
+    return false;
+  const amount = Number(order.total_price);
+  if (!Number.isFinite(amount) || amount < 0) return false;
+  // Real collection names (for analytics) from the public store catalogue.
+  let collectionOf = (_id?: number) => "Shopify";
+  try {
+    const catalog = await storeCatalog();
+    const names = new Map(catalog.collections.map((c) => [c.id, c.title]));
+    const generic = /^(all|tous|toutes|home|accueil|frontpage|best|nouveau|new|promo|sale|black)/i;
+    collectionOf = (id?: number) => {
+      const product = catalog.products.find((p) => p.id === String(id));
+      const titles = (product?.collectionIds || [])
+        .map((c) => names.get(c) || "")
+        .filter((t) => t && !generic.test(t));
+      return titles[0] || "Shopify";
+    };
+  } catch (e) {
+    console.error("Catalogue indisponible pour l’import", e);
+  }
+  const items = order.line_items.map((item) => {
+    const title = String(
+      item.title || item.name || "Produit Shopify",
+    ).slice(0, 180);
+    const variant = String(item.variant_title || "");
+    const sku = String(item.sku || "");
+    return {
+      title,
+      variant,
+      sku,
+      quantity: Math.max(1, Math.min(999, Number(item.quantity) || 1)),
+      model: modelFrom(title + " " + variant),
+      type: typeFrom(title + " " + variant + " " + sku),
+      collection: collectionOf(item.product_id),
+      productId: item.product_id || null,
+    };
+  });
+  const customer =
+    [
+      order.shipping_address?.first_name || order.customer?.first_name,
+      order.shipping_address?.last_name || order.customer?.last_name,
+    ]
+      .filter(Boolean)
+      .join(" ") || "Client Shopify";
+  const address =
+    addressFrom(order.shipping_address) ||
+    addressFrom(order.billing_address);
+  await db
+    .insert(orders)
+    .values({
+      trackingVersion: 2,
+      phone: shopifyPhone(order),
+      channel: "Shopify",
+      shopifyOrderId: String(order.id),
+      shopifyOrderName: String(order.name).slice(0, 80),
+      lineItems: JSON.stringify(items),
+      gatewaySeq: seq,
+      customer: customer.slice(0, 120),
+      deliveryAddress: address.slice(0, 500),
+    city: cleanLabel(order.shipping_address?.city || order.billing_address?.city, 80) || null,
+      comment: String(order.note || "").slice(0, 2000),
+      collection: items[0]?.collection || "Shopify",
+      design: items[0]?.title || "Commande Shopify",
+      model: items[0]?.model || "À préciser",
+      type: items[0]?.type || "À préciser",
+      amount,
+      status: "À confirmer",
+      createdAt: order.created_at || new Date().toISOString(),
+    })
+    .onConflictDoNothing({ target: orders.shopifyOrderId });
+  return true;
+}
+
+/** Verify a Shopify webhook HMAC (base64 SHA-256 of the raw body). */
+export async function verifyShopifyHmac(body: string, hmac: string, secret: string) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = new Uint8Array(
+    await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)),
+  );
+  const expected = btoa(String.fromCharCode(...sig));
+  if (expected.length !== hmac.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++)
+    diff |= expected.charCodeAt(i) ^ hmac.charCodeAt(i);
+  return diff === 0;
 }

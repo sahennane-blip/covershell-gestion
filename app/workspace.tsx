@@ -1,8 +1,14 @@
 "use client";
 import React, { useEffect, useMemo, useState } from "react";
 import WorkflowPanel from "./workflow-panel";
-import SimpleWorkflowPanel from "./simple-workflow-panel";
-import ExtraItems from "./order-extra-items";
+import Board from "./ops/board";
+import Dashboard from "./ops/dashboard";
+import OrderDrawer from "./ops/order-drawer";
+import NewOrder from "./ops/new-order";
+import OrdersList from "./ops/orders-list";
+import Settlements from "./ops/settlements";
+import { useOps } from "./ops/use-ops";
+import { buildRows } from "./ops/shared";
 import AssociateContributions from "./associate-contributions";
 import ExpenseFields from "./expense-fields";
 import { financeSummary, type FinanceSummary } from "@/lib/finance";
@@ -11,6 +17,8 @@ import { blankStockType } from "@/lib/workflow";
 import { orderReference } from "@/lib/order-details";
 import {
   LayoutDashboard,
+  KanbanSquare,
+  HandCoins,
   ShoppingBag,
   Wallet,
   Boxes,
@@ -153,7 +161,25 @@ export default function Workspace() {
     [removing, setRemoving] = useState<number | null>(null),
     [removingExpense, setRemovingExpense] = useState<number | null>(null),
     [editingExpense, setEditingExpense] = useState<Expense | null>(null),
-    [savingExpense, setSavingExpense] = useState(false);
+    [savingExpense, setSavingExpense] = useState(false),
+    [openOrder, setOpenOrder] = useState<number | null>(null),
+    [newOrder, setNewOrder] = useState(false),
+    [boardStage, setBoardStage] = useState<string | undefined>(),
+    [settleCourier, setSettleCourier] = useState<string | undefined>();
+  const ops = useOps();
+  const openRow = useMemo(
+    () =>
+      openOrder === null
+        ? null
+        : buildRows(ops.data).find((r) => r.order.id === openOrder) || null,
+    [ops.data, openOrder],
+  );
+  const go = (next: string) => {
+    setTab(next);
+    setForm("");
+    setEditingOrder(null);
+    if (["Dashboard", "Stock", "Finances"].includes(next)) void refresh();
+  };
   const refresh = async () => {
     try {
       const r = await fetch("/api/data", { cache: "no-store" });
@@ -297,12 +323,12 @@ export default function Workspace() {
       );
     }
   };
-  const removeOrder = async (o: Order) => {
+  const removeOrder = async (o: { id: number; createdAt: string; ref?: string }) => {
     if (
       removing !== null ||
       !confirm(
         "Supprimer " +
-          orderNumber(o) +
+          (o.ref || "#" + o.id) +
           " du suivi ? Les mouvements de stock et d’espèces restent conservés.",
       )
     )
@@ -320,10 +346,10 @@ export default function Workspace() {
       });
       const body = (await r.json()) as { error?: string; deletedAt: string };
       if (!r.ok) throw Error(body.error);
-      await refresh();
+      await Promise.all([refresh(), ops.reload()]);
       setDeletedOrder({ id: o.id, deletedAt: body.deletedAt });
       setEditingOrder(null);
-      setSuccess("Commande " + orderNumber(o) + " supprimée du suivi.");
+      setSuccess("Commande " + (o.ref || "#" + o.id) + " supprimée du suivi.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Suppression impossible.");
     } finally {
@@ -405,7 +431,7 @@ export default function Workspace() {
       });
       const body = (await r.json()) as { error?: string };
       if (!r.ok) throw Error(body.error);
-      await refresh();
+      await Promise.all([refresh(), ops.reload()]);
       setDeletedOrder(null);
       setSuccess("Commande restaurée.");
     } catch (e) {
@@ -436,13 +462,21 @@ export default function Workspace() {
   const paid = current.filter((o) => o.status === "Livrée"),
     ca = paid.reduce((a, o) => a + o.amount, 0),
     expenseTotal = data.finance.expenseTotal;
+  const shortNav: Record<string, string> = {
+    Dashboard: "Accueil",
+    Opérations: "Opérations",
+    Commandes: "Liste",
+    Encaissements: "Caisse",
+    Finances: "Finance",
+  };
+  const pendingCount = ops.data.flows.filter(
+    (f) => f.simple && f.stage === "À confirmer",
+  ).length;
   const nav = [
     ["Dashboard", LayoutDashboard],
+    ["Opérations", KanbanSquare],
     ["Commandes", ShoppingBag],
-    ["Production", PackageCheck],
-    ["Livraison", Truck],
-    ["Remises", Wallet],
-    ["Clôturées", PackageCheck],
+    ["Encaissements", HandCoins],
     ["Stock", Boxes],
     ["Finances", Wallet],
     ...(shopifyConfig ? [["Shopify", ShoppingBag] as const] : []),
@@ -463,17 +497,20 @@ export default function Workspace() {
             <button
               key={label}
               className={tab === label ? "active" : ""}
-              onClick={() => {
-                setTab(label);
-                setForm("");
-              }}
+              onClick={() => go(label)}
             >
               <Icon size={19} />
-              {label}
+              <span className="nav-long">{label}</span>
+              <span className="nav-short">{shortNav[label] || label}</span>
+              {label === "Opérations" && pendingCount > 0 && (
+                <em className="nav-count">{pendingCount}</em>
+              )}
             </button>
           ))}
         </nav>
-        <div className="sidefoot">Vue interne · MAD</div>
+        <div className="sidefoot">
+          {ops.data.operator ? "Connecté : " + ops.data.operator : "Vue interne · MAD"}
+        </div>
       </aside>
       <main className="main">
         <header className="top">
@@ -482,10 +519,19 @@ export default function Workspace() {
             <h1>{tab}</h1>
           </div>
           <div className="actions">
-            <button className="ghost" onClick={refresh} aria-label="Actualiser">
+            <button
+              className="ghost"
+              onClick={() => void Promise.all([refresh(), ops.reload()])}
+              aria-label="Actualiser"
+            >
               <RefreshCw size={17} />
             </button>
-            {["Commandes", "Stock", "Finances"].includes(tab) && (
+            {["Dashboard", "Opérations", "Commandes"].includes(tab) && (
+              <button className="primary" onClick={() => setNewOrder(true)}>
+                <Plus size={17} /> Commande
+              </button>
+            )}
+            {["Stock", "Finances"].includes(tab) && (
               <button
                 className="primary"
                 onClick={() => setForm(form ? "" : tab)}
@@ -514,7 +560,7 @@ export default function Workspace() {
             )}
           </div>
         )}
-        {loading ? (
+        {loading && ["Stock", "Finances"].includes(tab) ? (
           <div className="empty">Chargement des données…</div>
         ) : (
           <>
@@ -522,9 +568,7 @@ export default function Workspace() {
               <section className="panel formpanel">
                 <div className="sectionhead">
                   <h2>
-                    {form === "Commandes"
-                      ? "Nouvelle commande"
-                      : form === "Stock"
+                    {form === "Stock"
                         ? "Nouvel article"
                         : "Nouvelle charge"}
                   </h2>
@@ -536,118 +580,14 @@ export default function Workspace() {
                   onSubmit={(e) =>
                     submit(
                       e,
-                      form === "Commandes"
-                        ? "orders"
-                        : form === "Stock"
+                      form === "Stock"
                           ? "inventory"
                           : "expenses",
                     )
                   }
                   className="entrygrid"
                 >
-                  {form === "Commandes" ? (
-                    <>
-                      <label>
-                        Canal
-                        <select name="channel">
-                          <option>WhatsApp</option>
-                          <option>Vente directe</option>
-                        </select>
-                      </label>
-                      <label>
-                        Client
-                        <input
-                          name="customer"
-                          required
-                          placeholder="Nom du client"
-                        />
-                      </label>
-                      <label>
-                        Numéro de téléphone
-                        <input
-                          name="phone"
-                          type="tel"
-                          autoComplete="tel"
-                          required
-                          maxLength={40}
-                          placeholder="06… ou +212…"
-                        />
-                      </label>
-                      <label>
-                        Collection
-                        <input
-                          name="collection"
-                          required
-                          placeholder="Ex. Smile Club"
-                        />
-                      </label>
-                      <label>
-                        Design
-                        <input
-                          name="design"
-                          required
-                          placeholder="Nom du design"
-                        />
-                      </label>
-                      <label>
-                        Modèle
-                        <select name="model" required>
-                          <option value="">Choisir</option>
-                          {models.map((m) => (
-                            <option key={m}>iPhone {m}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        Type
-                        <select name="type">
-                          <option>3D</option>
-                          <option>2D</option>
-                        </select>
-                      </label>
-                      <label>
-                        Quantité du premier produit
-                        <input
-                          name="quantity"
-                          type="number"
-                          min="1"
-                          max="99"
-                          defaultValue="1"
-                          required
-                        />
-                      </label>
-                      <ExtraItems />
-                      <label>
-                        Montant total de la commande (DH)
-                        <input
-                          name="amount"
-                          type="number"
-                          min="0.01"
-                          step="0.01"
-                          required
-                        />
-                      </label>
-                      <label className="wide-field">
-                        Adresse de livraison
-                        <textarea
-                          name="deliveryAddress"
-                          required
-                          rows={2}
-                          maxLength={500}
-                          placeholder="Rue, quartier, ville et repères utiles"
-                        />
-                      </label>
-                      <label className="wide-field">
-                        Commentaire du vendeur (facultatif)
-                        <textarea
-                          name="comment"
-                          rows={3}
-                          maxLength={2000}
-                          placeholder="Instructions, personnalisation, informations à retenir…"
-                        />
-                      </label>
-                    </>
-                  ) : form === "Stock" ? (
+                  {form === "Stock" ? (
                     <>
                       <label>
                         Article
@@ -705,277 +645,47 @@ export default function Workspace() {
               </section>
             )}
             {tab === "Dashboard" && (
-              <>
-                <div className="period">
-                  <span>Période</span>
-                  {["Jour", "Semaine", "Mois"].map((p) => (
-                    <button
-                      key={p}
-                      className={period === p ? "selected" : ""}
-                      onClick={() => setPeriod(p)}
-                    >
-                      {p}
-                    </button>
-                  ))}
-                </div>
-                <div className="kpis">
-                  <Kpi label="Chiffre d’affaires" value={money(ca)} featured />
-                  <Kpi label="Ventes" value={String(paid.length)} />
-                  <Kpi
-                    label="Livrées"
-                    value={String(
-                      current.filter((o) => o.status === "Livrée").length,
-                    )}
-                  />
-                  <Kpi
-                    label="En production"
-                    value={String(
-                      current.filter((o) => o.status === "En production")
-                        .length,
-                    )}
-                  />
-                  <Kpi
-                    label="À livrer"
-                    value={String(
-                      current.filter((o) => o.status === "À livrer").length,
-                    )}
-                  />
-                  <Kpi
-                    label="En livraison"
-                    value={String(
-                      current.filter((o) => o.status === "En livraison").length,
-                    )}
-                  />
-                  <Kpi
-                    label="En retour"
-                    value={String(
-                      current.filter((o) => o.status === "En retour").length,
-                    )}
-                  />
-                  <Kpi
-                    label="Annulées"
-                    value={String(
-                      current.filter((o) => o.status === "Annulée").length,
-                    )}
-                  />
-                </div>
-                <div className="dashgrid">
-                  <Breakdown
-                    title="Ventes par collection"
-                    rows={countProducts(paid, "collection")}
-                  />
-                  <Breakdown
-                    title="Ventes par modèle iPhone"
-                    rows={countProducts(paid, "model")}
-                  />
-                  <Breakdown
-                    title="Pochettes 2D / 3D"
-                    rows={countProducts(paid, "type")}
-                  />
-                  <Breakdown
-                    title="Top 3 designs de la semaine"
-                    rows={countProducts(
-                      data.orders.filter(
-                        (o) =>
-                          o.status === "Livrée" &&
-                          Date.now() -
-                            new Date(o.deliveredAt || o.createdAt).getTime() <
-                            7 * 86400000,
-                      ),
-                      "title",
-                    ).slice(0, 3)}
-                  />
-                </div>
-              </>
+              <Dashboard
+                ops={ops}
+                inventory={data.inventory}
+                onStage={(stage) => {
+                  setBoardStage(stage);
+                  go("Opérations");
+                }}
+                onOpen={setOpenOrder}
+                onSettle={(c) => {
+                  setSettleCourier(c);
+                  go("Encaissements");
+                }}
+              />
+            )}
+            {tab === "Opérations" && (
+              <Board
+                key={boardStage || "board"}
+                ops={ops}
+                initialStage={boardStage}
+                onOpen={setOpenOrder}
+                onSettle={(c) => {
+                  setSettleCourier(c);
+                  go("Encaissements");
+                }}
+              />
             )}
             {tab === "Commandes" && (
-              <section className="panel">
-                <div className="sectionhead">
-                  <h2>
-                    Commandes <span>{data.orders.length}</span>
-                  </h2>
-                </div>
-                <div className="tablewrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Commande</th>
-                        <th>Client</th>
-                        <th>Livraison / commentaire</th>
-                        <th>Collection / design</th>
-                        <th>Modèle</th>
-                        <th>Type</th>
-                        <th>Montant</th>
-                        <th>Statut</th>
-                        <th>Fiche</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.orders.map((o) => (
-                        <React.Fragment key={o.id}>
-                          <tr>
-                            <td>
-                              {orderNumber(o)}
-                              <small>{day(o.createdAt)}</small>
-                            </td>
-                            <td>
-                              {o.customer}
-                              <small>
-                                {o.phone ? (
-                                  <a
-                                    href={
-                                      "tel:" + o.phone.replace(/[^+\d]/g, "")
-                                    }
-                                  >
-                                    {o.phone}
-                                  </a>
-                                ) : (
-                                  "Téléphone non renseigné"
-                                )}
-                              </small>
-                            </td>
-                            <td className="notes-cell">
-                              <span>
-                                {o.deliveryAddress || "Adresse non renseignée"}
-                              </span>
-                              {o.comment && <small>{o.comment}</small>}
-                            </td>
-                            <td>
-                              {o.shopifyOrderId ? (
-                                <>
-                                  <span className="source-badge">Shopify</span>
-                                  <small>{itemsFor(o).length} produit(s)</small>
-                                </>
-                              ) : (
-                                <>
-                                  {o.collection}
-                                  <small>{o.design}</small>
-                                </>
-                              )}
-                            </td>
-                            <td>
-                              {o.shopifyOrderId
-                                ? itemsFor(o)
-                                    .map((i) => i.model)
-                                    .join(", ")
-                                : o.model}
-                            </td>
-                            <td>
-                              {o.shopifyOrderId
-                                ? itemsFor(o)
-                                    .map((i) => i.type)
-                                    .join(", ")
-                                : o.type}
-                            </td>
-                            <td>{money(o.amount)}</td>
-                            <td>
-                              <span className="badge">{o.status}</span>
-                            </td>
-                            <td>
-                              <button
-                                className="smallbutton"
-                                onClick={() =>
-                                  setEditingOrder(
-                                    editingOrder === o.id ? null : o.id,
-                                  )
-                                }
-                              >
-                                Détails
-                              </button>
-                              {data.canDeleteOrder && (
-                                <button
-                                  className="smallbutton delete-button"
-                                  disabled={removing !== null}
-                                  aria-label={
-                                    "Supprimer la commande " + orderNumber(o)
-                                  }
-                                  onClick={() => removeOrder(o)}
-                                >
-                                  Supprimer
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                          {editingOrder === o.id && (
-                            <tr>
-                              <td colSpan={9}>
-                                <form
-                                  className="details-form"
-                                  onSubmit={(e) => {
-                                    e.preventDefault();
-                                    mutate("PATCH", {
-                                      kind: "orders",
-                                      id: o.id,
-                                      ...Object.fromEntries(
-                                        new FormData(e.currentTarget),
-                                      ),
-                                    });
-                                  }}
-                                >
-                                  <strong>
-                                    {orderNumber(o)} · {o.customer}
-                                  </strong>
-                                  {o.shopifyOrderId && (
-                                    <div className="shopify-items">
-                                      <strong>Produits Shopify</strong>
-                                      {itemsFor(o).map((item, index) => (
-                                        <div key={index}>
-                                          {item.quantity} × {item.title}
-                                          {item.variant &&
-                                          item.variant !== "Default Title"
-                                            ? " · " + item.variant
-                                            : ""}{" "}
-                                          · {item.model} · {item.type}
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
-                                  <label>
-                                    Numéro de téléphone
-                                    <input
-                                      name="phone"
-                                      type="tel"
-                                      maxLength={40}
-                                      autoComplete="tel"
-                                      defaultValue={o.phone || ""}
-                                    />
-                                  </label>
-                                  <label>
-                                    Adresse de livraison
-                                    <textarea
-                                      name="deliveryAddress"
-                                      defaultValue={o.deliveryAddress || ""}
-                                      rows={2}
-                                      maxLength={500}
-                                    />
-                                  </label>
-                                  <label>
-                                    Commentaire du vendeur
-                                    <textarea
-                                      name="comment"
-                                      defaultValue={o.comment || ""}
-                                      rows={3}
-                                      maxLength={2000}
-                                    />
-                                  </label>
-                                  <button className="primary" type="submit">
-                                    Enregistrer les détails
-                                  </button>
-                                </form>
-                              </td>
-                            </tr>
-                          )}
-                        </React.Fragment>
-                      ))}
-                    </tbody>
-                  </table>
-                  {!data.orders.length && (
-                    <div className="empty">
-                      Aucune commande. Ajoutez votre première vente.
-                    </div>
-                  )}
-                </div>
-              </section>
+              <OrdersList
+                ops={ops}
+                onOpen={setOpenOrder}
+                canDelete={data.canDeleteOrder}
+                onDelete={removeOrder}
+              />
+            )}
+            {tab === "Encaissements" && (
+              <Settlements
+                key={settleCourier || "settle"}
+                ops={ops}
+                initialCourier={settleCourier}
+                onOpen={setOpenOrder}
+              />
             )}
             {tab === "Shopify" && shopifyConfig && (
               <section className="panel shopify-config">
@@ -1257,42 +967,33 @@ export default function Workspace() {
                 </div>
               </>
             )}
-            {["Dashboard", "Finances", "Stock"].includes(tab) && (
+            {["Finances", "Stock"].includes(tab) && (
               <WorkflowPanel
                 finance={data.finance}
                 tab={tab}
                 orders={data.orders}
                 inventory={data.inventory}
                 onChanged={refresh}
-                onNavigate={(next) => {
-                  setTab(next);
-                  setForm("");
-                  setEditingOrder(null);
-                }}
-              />
-            )}
-            {[
-              "Commandes",
-              "Production",
-              "Livraison",
-              "Remises",
-              "Clôturées",
-            ].includes(tab) && (
-              <SimpleWorkflowPanel
-                tab={tab}
-                orders={data.orders}
-                onChanged={refresh}
-                onNavigate={(next) => {
-                  setTab(next);
-                  setForm("");
-                  setEditingOrder(null);
-                }}
+                onNavigate={go}
               />
             )}
             {tab === "Finances" && <AssociateContributions />}
           </>
         )}
       </main>
+      {openRow && (
+        <OrderDrawer row={openRow} ops={ops} onClose={() => setOpenOrder(null)} />
+      )}
+      {newOrder && (
+        <NewOrder
+          onClose={() => setNewOrder(false)}
+          onCreated={(reference) => {
+            setNewOrder(false);
+            setSuccess("Commande " + reference + " créée.");
+            void ops.reload();
+          }}
+        />
+      )}
     </div>
   );
 }

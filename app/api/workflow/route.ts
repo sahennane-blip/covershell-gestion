@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { storeCatalog } from "@/lib/store-catalog";
 import { operationActor, operators } from "@/lib/operations-access";
 import { env } from "cloudflare:workers";
+import { phoneNumber } from "@/lib/order-details";
 import {
   couriers,
   assertStage,
@@ -14,6 +15,10 @@ import {
   resolveOrderDesigns,
   designKey,
   planBlankConsumption,
+  orderEditableStages,
+  productEditableStages,
+  cleanLabel,
+  cleanModel,
   type Flow,
   type Line,
 } from "@/lib/workflow";
@@ -33,7 +38,7 @@ const one = async (sql: string, ...args: any[]) =>
   (await rows(sql, ...args))[0];
 async function initialize() {
   const orders = await rows(
-    "SELECT * FROM orders WHERE deleted_at IS NULL AND tracking_version=2",
+    "SELECT o.* FROM orders o LEFT JOIN workflow_orders w ON w.order_id=o.id WHERE o.deleted_at IS NULL AND o.tracking_version=2 AND w.order_id IS NULL",
   );
   for (const o of orders)
     await db()
@@ -43,20 +48,67 @@ async function initialize() {
       .bind(o.id, JSON.stringify(initialFlow(o)))
       .run();
 }
+async function courierList() {
+  try {
+    const list = await rows("SELECT * FROM couriers ORDER BY sort, name");
+    if (list.length) return list;
+  } catch {
+    /* Table not migrated yet: fall back to the historical list. */
+  }
+  return couriers.map((name, i) => ({
+    name,
+    kind: "internal",
+    fee_per_delivered: 0,
+    fee_per_return: 0,
+    zone: "casablanca",
+    active: 1,
+    sort: i,
+  }));
+}
 export async function GET(req: NextRequest) {
   try {
     await initialize();
-    const [flows, artworks, units, settings, events] = await Promise.all([
-      rows(
-        "SELECT w.* FROM workflow_orders w JOIN orders o ON o.id=w.order_id WHERE o.deleted_at IS NULL",
-      ),
-      rows("SELECT * FROM artworks ORDER BY ref"),
-      rows("SELECT * FROM finished_units ORDER BY created_at DESC"),
-      rows("SELECT * FROM workflow_settings"),
-      rows(
-        "SELECT e.* FROM workflow_events e LEFT JOIN orders o ON o.id=e.order_id WHERE e.order_id IS NULL OR o.deleted_at IS NULL ORDER BY e.created_at DESC LIMIT 200",
-      ),
-    ]);
+    const params = new URL(req.url).searchParams;
+    const orderParam = params.get("order");
+    if (orderParam) {
+      const events = await rows(
+        "SELECT * FROM workflow_events WHERE order_id=? ORDER BY created_at DESC",
+        Number(orderParam),
+      );
+      return NextResponse.json({ events });
+    }
+    if (params.get("settlements") === "1") {
+      let list: any[] = [];
+      try {
+        list = await rows(
+          "SELECT * FROM settlements ORDER BY created_at DESC LIMIT 100",
+        );
+      } catch {}
+      return NextResponse.json({ settlements: list });
+    }
+    const light = params.get("light") === "1";
+    const [flows, artworks, units, settings, events, orderRows, courierRows] =
+      await Promise.all([
+        rows(
+          "SELECT w.* FROM workflow_orders w JOIN orders o ON o.id=w.order_id WHERE o.deleted_at IS NULL",
+        ),
+        rows("SELECT * FROM artworks ORDER BY ref"),
+        light
+          ? Promise.resolve([])
+          : rows("SELECT * FROM finished_units ORDER BY created_at DESC"),
+        rows("SELECT * FROM workflow_settings"),
+        light
+          ? Promise.resolve([])
+          : rows(
+              "SELECT e.* FROM workflow_events e LEFT JOIN orders o ON o.id=e.order_id WHERE e.order_id IS NULL OR o.deleted_at IS NULL ORDER BY e.created_at DESC LIMIT 200",
+            ),
+        params.get("orders") === "1"
+          ? rows(
+              "SELECT id,tracking_version AS trackingVersion,phone,manual_reference AS manualReference,channel,shopify_order_id AS shopifyOrderId,shopify_order_name AS shopifyOrderName,line_items AS lineItems,customer,delivery_address AS deliveryAddress,city,comment,collection,design,model,type,amount,status,created_at AS createdAt FROM orders WHERE deleted_at IS NULL ORDER BY id DESC",
+            )
+          : Promise.resolve(undefined),
+        courierList(),
+      ]);
     return NextResponse.json({
       operator: operationActor(
         req.headers,
@@ -74,6 +126,9 @@ export async function GET(req: NextRequest) {
         settings.map((r) => [r.key, JSON.parse(r.value)]),
       ),
       events,
+      couriers: courierRows,
+      ...(orderRows ? { orders: orderRows } : {}),
+      serverTime: new Date().toISOString(),
     });
   } catch (e) {
     console.error(e);
@@ -247,6 +302,116 @@ export async function POST(req: NextRequest) {
         count,
         location,
       });
+    } else if (action === "settle") {
+      // Bulk remittance: a driver hands over cash, or a delivery company pays by transfer.
+      const courierName = String(d.courier || "");
+      const courier = (await courierList()).find((c) => c.name === courierName);
+      if (!courier) throw Error("Livreur inconnu.");
+      const items = Array.isArray(d.items) ? d.items : [];
+      if (!items.length || items.length > 300)
+        throw Error("Sélectionnez au moins une commande.");
+      const settlementId = crypto.randomUUID();
+      let expectedTotal = 0,
+        receivedTotal = 0,
+        feeTotal = 0,
+        anyGap = false;
+      const seen = new Set<number>();
+      for (const item of items) {
+        const id = Number(item.orderId);
+        if (!Number.isInteger(id) || seen.has(id))
+          throw Error("Commande invalide.");
+        seen.add(id);
+        const current = await one(
+          "SELECT w.* FROM workflow_orders w JOIN orders o ON o.id=w.order_id WHERE w.order_id=? AND o.deleted_at IS NULL AND o.tracking_version=2",
+          id,
+        );
+        if (!current) throw Error("Commande introuvable.");
+        if (Number(item.revision) !== current.revision)
+          throw Error("Une fiche a été modifiée par un collègue. Actualisez.");
+        const f = JSON.parse(current.payload) as Flow;
+        assertStage(f, ["Espèces à remettre"]);
+        if (f.courier !== courierName)
+          throw Error("Une commande n’appartient pas à " + courierName + ".");
+        const fee = Number(f.deliveryFee || 0),
+          expected = Math.round(((f.cashCollected || 0) - fee) * 100) / 100,
+          received = Number(item.received);
+        if (!Number.isFinite(received) || received < 0)
+          throw Error("Montant reçu invalide.");
+        const difference = Math.round((expected - received) * 100) / 100;
+        if (difference) anyGap = true;
+        expectedTotal += expected;
+        receivedTotal += received;
+        feeTotal += fee;
+        f.cashReceived = received;
+        f.cashDifference = difference;
+        f.settlementId = settlementId;
+        f.settledAt = now;
+        f.stage = "Clôturée";
+        if (difference) f.reason = String(d.note || "").slice(0, 500);
+        guard(
+          "EXISTS(SELECT 1 FROM workflow_orders WHERE order_id=? AND revision=?)",
+          id,
+          current.revision,
+        );
+        sql(
+          "UPDATE workflow_orders SET payload=?,revision=revision+1 WHERE order_id=? AND revision=?",
+          JSON.stringify(f),
+          id,
+          current.revision,
+        );
+        sql("UPDATE orders SET status=? WHERE id=?", summaryStatus(f.stage), id);
+        sql(
+          "INSERT INTO workflow_events(id,order_id,action,actor,account,detail,created_at) VALUES(?,?,?,?,?,?,?)",
+          crypto.randomUUID(),
+          id,
+          "settle",
+          actor,
+          account,
+          JSON.stringify({
+            stage: f.stage,
+            courier: courierName,
+            expected,
+            cashReceived: received,
+            difference,
+            settlementId,
+            reference: d.reference || null,
+          }),
+          now,
+        );
+      }
+      if (anyGap) requiredText(d.note, "Motif de l’écart");
+      sql(
+        "INSERT INTO settlements(id,courier,amount,expected,fees,order_count,reference,note,account,actor,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        settlementId,
+        courierName,
+        Math.round(receivedTotal * 100) / 100,
+        Math.round(expectedTotal * 100) / 100,
+        Math.round(feeTotal * 100) / 100,
+        items.length,
+        String(d.reference || "").slice(0, 120) || null,
+        String(d.note || "").slice(0, 500) || null,
+        account,
+        actor,
+        now,
+      );
+    } else if (action === "courier") {
+      // Add or update a courier / delivery company.
+      const name = requiredText(d.name, "Nom", 40);
+      const kind = d.kind === "company" ? "company" : "internal";
+      const fee = Number(d.feePerDelivered || 0),
+        feeReturn = Number(d.feePerReturn || 0);
+      if (![fee, feeReturn].every((n) => Number.isFinite(n) && n >= 0 && n < 10000))
+        throw Error("Frais invalides.");
+      sql(
+        "INSERT INTO couriers(name,kind,fee_per_delivered,fee_per_return,zone,active,sort) VALUES(?,?,?,?,?,?,COALESCE((SELECT MAX(sort)+1 FROM couriers),1)) ON CONFLICT(name) DO UPDATE SET kind=excluded.kind,fee_per_delivered=excluded.fee_per_delivered,fee_per_return=excluded.fee_per_return,zone=excluded.zone,active=excluded.active",
+        name,
+        kind,
+        fee,
+        feeReturn,
+        d.zone === "hors-casablanca" ? "hors-casablanca" : "casablanca",
+        d.active === false ? 0 : 1,
+      );
+      log(null, { courier: name, kind, fee, feeReturn, active: d.active !== false });
     } else {
       const id = Number(d.orderId);
       const order = await one(
@@ -279,6 +444,13 @@ export async function POST(req: NextRequest) {
           "simpleProduce",
           "simpleDeliver",
           "cash",
+          "simpleEdit",
+          "simpleNoAnswer",
+          "simpleCancel",
+          "simpleShip",
+          "simpleReturn",
+          "simpleReship",
+          "simpleUnconfirm",
         ].includes(action)
       )
         throw Error("Utilisez le suivi simplifié.");
@@ -300,6 +472,7 @@ export async function POST(req: NextRequest) {
       };
       const consumptionDetails: { inventoryId: number; quantity: number }[] =
         [];
+      let editDetail: Record<string, unknown> | undefined;
       const consume = (consumptions: Map<number, number>) => {
         for (const [inventoryId, count] of consumptions) {
           consumptionDetails.push({ inventoryId, quantity: count });
@@ -418,18 +591,35 @@ export async function POST(req: NextRequest) {
         consume(consumes);
         f.productionCompletedAt = now;
         f.stage = "À livrer";
-      } else if (action === "simpleDeliver") {
+      } else if (action === "simpleShip") {
         assertStage(f, ["À livrer"]);
-        if (!couriers.includes(d.courier))
-          throw Error("Choisissez le livreur.");
-        f.courier = d.courier;
+        const courier = (await courierList()).find(
+          (c) => c.name === d.courier && c.active,
+        );
+        if (!courier) throw Error("Choisissez le livreur.");
+        f.courier = courier.name;
+        f.tracking = String(d.tracking || "").trim().slice(0, 80) || undefined;
+        f.shippedAt = now;
+        f.reason = undefined;
+        f.stage = "Expédiée";
+      } else if (action === "simpleDeliver") {
+        assertStage(f, ["À livrer", "Expédiée"]);
+        const list = await courierList();
+        const courier = list.find(
+          (c) => c.name === (d.courier || f.courier),
+        );
+        if (!courier) throw Error("Choisissez le livreur.");
+        f.courier = courier.name;
         if (d.result === "delivered") {
-          const cash = Number(d.cash);
+          const cash =
+            d.cash === undefined || d.cash === "" ? order.amount : Number(d.cash);
           if (!Number.isFinite(cash) || cash < 0)
             throw Error("Montant encaissé invalide.");
           if (Math.abs(cash - order.amount) > 0.005)
             f.reason = requiredText(d.reason, "Motif de l’écart");
           f.cashCollected = cash;
+          f.deliveryFee = Number(courier.fee_per_delivered) || 0;
+          f.shippedAt ||= now;
           f.deliveredAt = now;
           f.stage = "Espèces à remettre";
           for (const l of f.lines)
@@ -441,7 +631,211 @@ export async function POST(req: NextRequest) {
               );
         } else if (d.result === "notDelivered") {
           f.reason = requiredText(d.reason, "Motif de non-livraison");
+          f.attempts = (f.attempts || 0) + 1;
+          f.lastAttemptAt = now;
+        } else if (d.result === "returned") {
+          if (f.stage !== "Expédiée")
+            throw Error("Expédiez la commande avant d’enregistrer un retour.");
+          f.reason = requiredText(d.reason, "Motif du retour");
+          f.deliveryFee = Number(courier.fee_per_return) || 0;
+          f.returnedAt = now;
+          f.stage = "Retour en cours";
         } else throw Error("Résultat invalide.");
+      } else if (action === "simpleReship") {
+        assertStage(f, ["Retour en cours"]);
+        f.reason = requiredText(d.reason, "Motif du nouvel envoi");
+        f.returnedAt = undefined;
+        f.deliveryFee = undefined;
+        f.attempts = (f.attempts || 0) + 1;
+        f.stage = "À livrer";
+      } else if (action === "simpleReturn" || action === "simpleCancel") {
+        if (action === "simpleReturn") assertStage(f, ["Retour en cours"]);
+        else assertStage(f, ["À confirmer", "En production", "À livrer"]);
+        const reason =
+          action === "simpleCancel"
+            ? requiredText(d.reason, "Motif de l’annulation")
+            : String(d.reason || f.reason || "").slice(0, 500);
+        // Products exist once production is validated: put them back in stock.
+        const produced = !!f.productionCompletedAt;
+        if (produced) {
+          const resalable = action === "simpleCancel" || d.resalable === true;
+          const location = resalable
+            ? requiredText(d.location || "Atelier", "Emplacement", 120)
+            : "Perte";
+          f.lines = resolveOrderDesigns(f.lines, await rows("SELECT * FROM artworks"));
+          for (const l of f.lines) {
+            for (const unitId of l.reserved)
+              sql(
+                "UPDATE finished_units SET state=?,location=?,order_id=NULL WHERE id=? AND order_id=?",
+                resalable ? "available" : "lost",
+                location,
+                unitId,
+                id,
+              );
+            for (let j = 0; j < (l.make || 0); j++)
+              sql(
+                "INSERT INTO finished_units(id,artwork_ref,product_name,collection_name,model,type,location,state,origin_order_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                crypto.randomUUID(),
+                l.artworkRef || designKey(l.title),
+                l.title,
+                l.collection || null,
+                l.model,
+                l.type,
+                location,
+                resalable ? "available" : "lost",
+                id,
+                now,
+              );
+          }
+          f.returnChecks = { resalable };
+        }
+        f.reason = reason || undefined;
+        if (action === "simpleCancel") {
+          f.cancelledAt = now;
+          f.stage = "Annulée";
+        } else {
+          f.returnClosedAt = now;
+          f.stage = "Retour clôturé";
+        }
+      } else if (action === "simpleUnconfirm") {
+        // Undo a confirmation by mistake (nothing produced yet).
+        assertStage(f, ["En production"]);
+        f.confirmedAt = undefined;
+        f.stage = "À confirmer";
+      } else if (action === "simpleNoAnswer") {
+        assertStage(f, ["À confirmer"]);
+        f.attempts = (f.attempts || 0) + 1;
+        f.lastAttemptAt = now;
+        f.reason =
+          String(d.reason || "").trim().slice(0, 500) ||
+          "Client injoignable (" + f.attempts + ")";
+      } else if (action === "simpleEdit") {
+        assertStage(f, orderEditableStages);
+        const before = {
+          customer: order.customer,
+          phone: order.phone,
+          deliveryAddress: order.delivery_address,
+          city: order.city,
+          comment: order.comment,
+          amount: order.amount,
+          channel: order.channel,
+          lines: f.lines.map((l) => ({
+            title: cleanLabel(l.title, 180),
+            collection: cleanLabel(l.collection, 80) || "Hors collection",
+            model: cleanModel(l.model),
+            type: l.type,
+            quantity: l.quantity,
+          })),
+        };
+        const customer = requiredText(d.customer, "Client", 120);
+        const phone = phoneNumber(d.phone, !order.shopify_order_id);
+        const address = String(d.deliveryAddress || "").trim().slice(0, 500);
+        if (!address) throw Error("L’adresse de livraison est obligatoire.");
+        const city = cleanLabel(d.city, 80) || null;
+        const comment = String(d.comment || "").slice(0, 2000);
+        const amount = Number(d.amount);
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 100000)
+          throw Error("Montant invalide.");
+        let channel = order.channel;
+        if (!order.shopify_order_id && ["WhatsApp", "Vente directe"].includes(d.channel))
+          channel = d.channel;
+        let changedLines = false;
+        if (Array.isArray(d.lines)) {
+          const next = d.lines.map((l: any) => ({
+            title: cleanLabel(l.title, 180),
+            collection: cleanLabel(l.collection, 80) || "Hors collection",
+            model: cleanModel(l.model),
+            type: l.type,
+            quantity: Math.floor(Number(l.quantity)),
+          }));
+          if (!next.length || next.length > 20)
+            throw Error("Entre 1 et 20 produits.");
+          for (const l of next) {
+            if (!l.title) throw Error("Le design de chaque produit est obligatoire.");
+            if (!l.model) throw Error("Le modèle de chaque produit est obligatoire.");
+            if (!["2D", "3D"].includes(l.type)) throw Error("Choisissez 2D ou 3D.");
+            if (!Number.isInteger(l.quantity) || l.quantity < 1 || l.quantity > 99)
+              throw Error("Quantité invalide.");
+          }
+          changedLines =
+            JSON.stringify(next) !== JSON.stringify(before.lines);
+          if (changedLines) {
+            if (!productEditableStages.includes(f.stage))
+              throw Error(
+                "Produits déjà fabriqués : annulez la commande (retour en stock) puis créez-en une nouvelle.",
+              );
+            let previous: any[] = [];
+            try {
+              previous = JSON.parse(order.line_items || "[]");
+            } catch {}
+            f.lines = next.map((l: any) => ({
+              ...l,
+              artworkRef: "",
+              reserved: [],
+              make: l.quantity,
+            }));
+            f.lines = resolveOrderDesigns(f.lines, await rows("SELECT * FROM artworks"));
+            const items = next.map((l: any, i: number) => ({
+              ...(previous[i] && previous[i].title === l.title ? previous[i] : {}),
+              ...l,
+            }));
+            sql(
+              "UPDATE orders SET line_items=?,design=?,collection=?,model=?,type=? WHERE id=?",
+              JSON.stringify(items),
+              next[0].title,
+              next[0].collection,
+              next[0].model,
+              next[0].type,
+              id,
+            );
+          }
+        }
+        sql(
+          "UPDATE orders SET customer=?,phone=?,delivery_address=?,city=?,comment=?,amount=?,channel=? WHERE id=?",
+          customer,
+          phone,
+          address,
+          city,
+          comment,
+          amount,
+          channel,
+          id,
+        );
+        if (!order.shopify_order_id) f.channel = channel;
+        f.editedAt = now;
+        const after = {
+          customer,
+          phone,
+          deliveryAddress: address,
+          city,
+          comment,
+          amount,
+          channel,
+          lines: changedLines
+            ? f.lines.map((l) => ({
+                title: l.title,
+                collection: l.collection,
+                model: l.model,
+                type: l.type,
+                quantity: l.quantity,
+              }))
+            : undefined,
+        };
+        const changes = Object.fromEntries(
+          Object.entries(after).filter(
+            ([k, v]) =>
+              v !== undefined &&
+              JSON.stringify(v) !== JSON.stringify((before as any)[k] ?? null),
+          ),
+        );
+        if (!Object.keys(changes).length)
+          throw Error("Aucune modification à enregistrer.");
+        editDetail = {
+          before: Object.fromEntries(
+            Object.keys(changes).map((k) => [k, (before as any)[k]]),
+          ),
+          after: changes,
+        };
       } else if (action === "map") {
         if (
           ![
@@ -667,7 +1061,9 @@ export async function POST(req: NextRequest) {
         const received = Number(d.cash);
         if (!Number.isFinite(received) || received < 0)
           throw Error("Montant reçu invalide.");
-        const difference = Math.round((f.cashCollected - received) * 100) / 100;
+        const difference =
+          Math.round((f.cashCollected - (f.deliveryFee || 0) - received) * 100) /
+          100;
         if (difference) f.reason = requiredText(d.reason, "Motif de l’écart");
         f.cashReceived = received;
         f.cashDifference = difference;
@@ -775,6 +1171,7 @@ export async function POST(req: NextRequest) {
       );
       sql("UPDATE orders SET status=? WHERE id=?", summaryStatus(f.stage), id);
       log(id, {
+        ...(editDetail || {}),
         stage: f.stage,
         reason: f.reason,
         result: d.result,

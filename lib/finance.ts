@@ -2,6 +2,8 @@ type CashFlow = {
   cashCollected?: number;
   cashReceived?: number;
   courier?: string;
+  deliveryFee?: number;
+  stage?: string;
 };
 export type FinanceSummary = {
   openingBalance: number;
@@ -10,6 +12,7 @@ export type FinanceSummary = {
   expenseTotal: number;
   indicativeBalance: number;
   courierBalances: { courier: string; amount: number }[];
+  deliveryFees: number;
 };
 const cents = (value: unknown) => {
   const n = Number(value);
@@ -21,13 +24,16 @@ export function financeSummary(
   openingBalance: number,
 ): FinanceSummary {
   let received = 0,
-    pending = 0;
+    pending = 0,
+    fees = 0;
   const couriers = new Map<string, number>();
   for (const f of flows) {
     received += cents(f.cashReceived);
+    fees += cents(f.deliveryFee);
+    // Delivery-company fees are kept by them; a shortfall stays owed after closing.
     const remaining = Math.max(
       0,
-      cents(f.cashCollected) - cents(f.cashReceived),
+      cents(f.cashCollected) - cents(f.deliveryFee) - cents(f.cashReceived),
     );
     pending += remaining;
     if (remaining) {
@@ -43,6 +49,7 @@ export function financeSummary(
     pendingCollection: pending / 100,
     expenseTotal: charges / 100,
     indicativeBalance: (opening + received - charges) / 100,
+    deliveryFees: fees / 100,
     courierBalances: Array.from(couriers, ([courier, amount]) => ({
       courier,
       amount: amount / 100,

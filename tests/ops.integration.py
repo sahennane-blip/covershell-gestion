@@ -1,0 +1,150 @@
+"""New operations flows against a disposable local database; never production.
+Covers: edit with history, no-answer, cancel, ship/deliver via TAWSSIL with 33 DH fee,
+bank settlement, returns back to finished stock, Shopify webhook HMAC, Access mode."""
+import base64,glob,hashlib,hmac,json,os,pathlib,signal,sqlite3,subprocess,tempfile,time,urllib.error,urllib.request
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+PORT=8791
+BASE=f'http://127.0.0.1:{PORT}'
+SECRET='test-webhook-secret-123456'
+opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+SAAD='sahennane@gmail.com';AYMAN='ayman.amezgar@gmail.com';WAEL='tazzitwael@gmail.com'
+def req(path,data=None,email=SAAD,headers=None,raw=None):
+ h={'Content-Type':'application/json'}
+ if email:h['oai-authenticated-user-email']=email
+ h.update(headers or {})
+ body=raw if raw is not None else (json.dumps(data).encode() if data is not None else None)
+ r=urllib.request.Request(BASE+path,data=body,headers=h)
+ try:
+  with opener.open(r,timeout=30) as out:
+   t=out.read().decode();return out.status,(json.loads(t) if t.strip().startswith(('{','[')) else t)
+ except urllib.error.HTTPError as e:
+  t=e.read().decode()
+  try:return e.code,json.loads(t)
+  except ValueError:return e.code,t
+def ok(path,data=None,email=SAAD):
+ code,body=req(path,data,email);assert code==200,(path,data,code,body);return body
+def bad(path,data,expect=400,email=SAAD):
+ code,body=req(path,data,email);assert code==expect,(code,body);return body['error'] if isinstance(body,dict) else body
+cmd=['node','--import','./scripts/sites-env.mjs','./node_modules/wrangler/bin/wrangler.js']
+def start(tmp,extra=()):
+ log=open(pathlib.Path(tmp)/'worker.log','a')
+ w=subprocess.Popen(cmd+['dev','--config','dist/server/wrangler.json','--local','--persist-to',tmp,'--ip','127.0.0.1','--port',str(PORT),'--inspector-port','0',*extra],cwd=ROOT,stdout=log,stderr=log,start_new_session=True)
+ for _ in range(300):
+  try:
+   c,_b=req('/api/workflow?light=1')
+   if c in (200,401):return w
+  except (OSError,urllib.error.URLError):pass
+  time.sleep(.1)
+ raise AssertionError('Worker startup failed: '+open(pathlib.Path(tmp)/'worker.log').read()[-2000:])
+def stop(w):
+ os.killpg(w.pid,signal.SIGTERM);w.wait(timeout=15)
+with tempfile.TemporaryDirectory(prefix='covershell-ops-') as tmp:
+ for f in sorted(glob.glob(str(ROOT/'drizzle/*.sql'))):
+  subprocess.run(cmd+['d1','execute','DB','--local','--config','dist/server/wrangler.json','--persist-to',tmp,'--file',f],cwd=ROOT,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+ dbfile=next(p for p in pathlib.Path(tmp).rglob('*.sqlite') if 'd1' in str(p) and p.name!='metadata.sqlite')
+ db=sqlite3.connect(dbfile)
+ assert [r[0] for r in db.execute("SELECT name FROM couriers WHERE kind='company'")]==['TAWSSIL']
+ worker=start(tmp,['--var','SHOPIFY_WEBHOOK_SECRET:'+SECRET])
+ try:
+  def state():return ok('/api/workflow?light=1&orders=1')
+  def flow(oid):return next(f for f in state()['flows'] if f['orderId']==oid)
+  def order(oid):return next(o for o in state()['orders'] if o['id']==oid)
+  def act(oid,action,email=SAAD,**v):
+   return ok('/api/workflow',dict(orderId=oid,action=action,revision=flow(oid)['revision'],**v),email)
+  def fail(oid,action,**v):
+   return bad('/api/workflow',dict(orderId=oid,action=action,revision=flow(oid)['revision'],**v))
+  def new(customer,city='Casablanca',amount=199,**extra):
+   ok('/api/data',dict(kind='orders',customer=customer,phone='0612345678',city=city,deliveryAddress='Rue 1, '+city,collection=' personnalisée ',design='Photo perso',model='13 pro',type='3D',amount=amount,channel='WhatsApp',**extra))
+   return next(o for o in state()['orders'] if o['customer']==customer)['id']
+  # stock: blanks so production can validate
+  for m in ['iPhone 13 Pro','iPhone 15 Pro','iPhone 14']:
+   ok('/api/data',dict(kind='inventory',item='Pochette vierge '+m+' 3D',blankType='3D',category='Pochettes vides',quantity=20,minimum=1))
+
+  # 1. Creation normalises labels and stores city
+  a=new('Client Rabat','Rabat',249)
+  o=order(a);assert o['city']=='Rabat' and o['collection']=='Personnalisée' and o['model']=='iPhone 13 Pro',o
+
+  # 2. No answer, then edit products during confirmation (WhatsApp change request)
+  act(a,'simpleNoAnswer');assert flow(a)['attempts']==1
+  act(a,'simpleEdit',email=AYMAN,customer='Client Rabat',phone='0612345678',deliveryAddress='Av. Mohammed V, Rabat',city='Rabat',amount=279,comment='Changement modèle',
+      lines=[{'title':'Red Horizon','collection':'Sunset','model':'iphone 15 pro','type':'3D','quantity':1},{'title':'Photo perso','collection':'Personnalisée','model':'iPhone 14','type':'3D','quantity':1}])
+  f=flow(a);o=order(a)
+  assert [l['model'] for l in f['lines']]==['iPhone 15 Pro','iPhone 14'] and o['amount']==279 and o['design']=='Red Horizon',(f,o)
+  hist=ok(f'/api/workflow?order={a}')['events'];edit=next(e for e in hist if e['action']=='simpleEdit')
+  d=json.loads(edit['detail']);assert edit['actor']=='Ayman' and d['before']['amount']==249 and d['after']['amount']==279 and 'lines' in d['after'],d
+  assert 'Aucune modification' in fail(a,'simpleEdit',customer='Client Rabat',phone='0612345678',deliveryAddress='Av. Mohammed V, Rabat',city='Rabat',amount=279,comment='Changement modèle')
+
+  # 3. Confirm → produce (stock decremented) → products locked, contact still editable
+  act(a,'simpleConfirm');act(a,'simpleProduce',checked=True);assert flow(a)['stage']=='À livrer'
+  assert db.execute("SELECT quantity FROM inventory WHERE item LIKE '%15 Pro%'").fetchone()[0]==19
+  assert 'déjà fabriqués' in fail(a,'simpleEdit',customer='X',phone='0612345678',deliveryAddress='Rabat',city='Rabat',amount=279,lines=[{'title':'Autre','collection':'X','model':'iPhone 14','type':'3D','quantity':1}])
+  act(a,'simpleEdit',customer='Client Rabat',phone='0611111111',deliveryAddress='Av. Mohammed V, Rabat',city='Rabat',amount=279,lines=[{'title':'Red Horizon','collection':'Sunset','model':'iPhone 15 Pro','type':'3D','quantity':1},{'title':'Photo perso','collection':'Personnalisée','model':'iPhone 14','type':'3D','quantity':1}])
+  assert order(a)['phone']=='0611111111'
+
+  # 4. Ship with TAWSSIL → in delivery → delivered: 33 DH fee, net owed 246
+  act(a,'simpleShip',courier='TAWSSIL',tracking='TW-1');f=flow(a);assert f['stage']=='Expédiée' and f['tracking']=='TW-1'
+  assert order(a)['status']=='En livraison'
+  act(a,'simpleDeliver',email=AYMAN,result='delivered');f=flow(a)
+  assert f['stage']=='Espèces à remettre' and f['cashCollected']==279 and f['deliveryFee']==33,f
+  fin=ok('/api/data')['finance'];assert fin['pendingCollection']==246 and {'courier':'TAWSSIL','amount':246} in fin['courierBalances'],fin
+
+  # 5. Second TAWSSIL order, then one bank transfer settles both (with gap → note required)
+  b=new('Client Fes','Fès',199);act(b,'simpleEdit',customer='Client Fes',phone='0612345678',deliveryAddress='Fès',city='Fès',amount=199,lines=[{'title':'Photo perso','collection':'Personnalisée','model':'iPhone 13 Pro','type':'3D','quantity':1}])
+  for x,v in [('simpleConfirm',{}),('simpleProduce',{'checked':True}),('simpleShip',{'courier':'TAWSSIL'}),('simpleDeliver',{'result':'delivered'})]:act(b,x,**v)
+  items=[dict(orderId=i,revision=flow(i)['revision'],received=r) for i,r in [(a,246),(b,160)]]
+  assert 'Motif' in bad('/api/workflow',dict(action='settle',courier='TAWSSIL',items=items))
+  assert flow(a)['stage']=='Espèces à remettre'  # nothing applied on failure
+  ok('/api/workflow',dict(action='settle',courier='TAWSSIL',items=items,reference='VIR 28/11',note='Écart à réclamer'),AYMAN)
+  assert flow(a)['stage']==flow(b)['stage']=='Clôturée'
+  s=ok('/api/workflow?settlements=1')['settlements'][0]
+  assert s['amount']==406 and s['expected']==412 and s['fees']==66 and s['order_count']==2 and s['reference']=='VIR 28/11',s
+  fin=ok('/api/data')['finance'];assert fin['cashReceived']==406 and fin['pendingCollection']==6 and fin['deliveryFees']==66,fin
+  assert bad('/api/workflow',dict(action='settle',courier='TAWSSIL',items=[dict(orderId=a,revision=flow(a)['revision'],received=1)]))
+
+  # 6. Internal courier: not delivered (stays), then returned → back to finished stock
+  c=new('Client Casa',amount=150)
+  act(c,'simpleConfirm');act(c,'simpleProduce',checked=True);act(c,'simpleShip',courier='Ayman')
+  act(c,'simpleDeliver',result='notDelivered',reason='Absent');f=flow(c);assert f['stage']=='Expédiée' and f['attempts']==1
+  act(c,'simpleDeliver',result='returned',reason='Refusée');assert flow(c)['stage']=='Retour en cours' and order(c)['status']=='En retour'
+  act(c,'simpleReturn',resalable=True,location='Étagère A');assert flow(c)['stage']=='Retour clôturé'
+  assert db.execute("SELECT COUNT(*) FROM finished_units WHERE origin_order_id=? AND state='available' AND location='Étagère A'",(c,)).fetchone()[0]==1
+
+  # 7. Cancel before production; cancel after production returns units to stock
+  d_=new('Client annule');assert 'Motif' in fail(d_,'simpleCancel')
+  act(d_,'simpleCancel',reason='Client a changé d’avis');assert flow(d_)['stage']=='Annulée' and order(d_)['status']=='Annulée'
+  e=new('Client annule 2');act(e,'simpleConfirm');act(e,'simpleProduce',checked=True);act(e,'simpleCancel',reason='Doublon',location='Atelier')
+  # e reused the pochette returned by c (finished stock first); cancelling puts it back.
+  assert flow(e)['reused']==1
+  assert db.execute("SELECT COUNT(*) FROM finished_units WHERE state='available' AND location='Atelier' AND order_id IS NULL").fetchone()[0]==1
+
+  # 8. Direct delivery from "ready" still works for internal drivers (old one-step path)
+  g=new('Client direct');act(g,'simpleConfirm');act(g,'simpleProduce',checked=True)
+  act(g,'simpleDeliver',courier='Wael',result='delivered');f=flow(g);assert f['stage']=='Espèces à remettre' and f['deliveryFee']==0
+  act(g,'cash',email=WAEL,cash=199);assert flow(g)['stage']=='Clôturée'
+
+  # 9. Courier management and permissions
+  ok('/api/workflow',dict(action='courier',name='Amana',kind='company',zone='hors-casablanca',feePerDelivered=30,feePerReturn=10))
+  assert any(x['name']=='Amana' and x['fee_per_delivered']==30 for x in state()['couriers'])
+  assert req('/api/workflow',dict(action='courier',name='Pirate'),'stranger@example.com')[0]==403
+
+  # 10. Shopify webhook: HMAC required, idempotent, city captured
+  payload=json.dumps({'id':555001,'name':'#1100','currency':'MAD','total_price':'219.00','created_at':'2026-11-28T10:00:00+01:00','line_items':[{'title':'Coque iPhone 15 Pro 3D','variant_title':'iPhone 15 Pro / 3D','quantity':1}],'shipping_address':{'first_name':'Sara','last_name':'B','address1':'Bd Zerktouni','city':'Marrakech','phone':'0600000000'}}).encode()
+  sig=base64.b64encode(hmac.new(SECRET.encode(),payload,hashlib.sha256).digest()).decode()
+  assert req('/api/shopify/webhook',raw=payload,email=None,headers={'x-shopify-hmac-sha256':'bad','x-shopify-topic':'orders/create'})[0]==401
+  for _ in range(2):
+   code,body=req('/api/shopify/webhook',raw=payload,email=None,headers={'x-shopify-hmac-sha256':sig,'x-shopify-topic':'orders/create'});assert code==200,body
+  shop=[o for o in state()['orders'] if o['shopifyOrderName']=='#1100'];assert len(shop)==1 and shop[0]['city']=='Marrakech' and shop[0]['model']=='iPhone 15 Pro',shop
+  print('PASS part 1: edit+history, no-answer, cancel, TAWSSIL fee + bank settlement, returns to stock, couriers, Shopify webhook')
+ finally:
+  stop(worker)
+
+ # 11. Cloudflare Access mode: forged identity headers are rejected
+ worker=start(tmp,['--var','CF_ACCESS_TEAM_DOMAIN:example.cloudflareaccess.com','--var','CF_ACCESS_AUD:test-aud'])
+ try:
+  code,_b=req('/api/workflow?light=1',email=SAAD);assert code==401,code
+  code,_b=req('/api/data',email=SAAD);assert code==401,code
+  code,_b=req('/',email=None);assert code==401,code
+  print('PASS part 2: Access mode rejects forged identity headers')
+ finally:
+  stop(worker)
+ db.close()
