@@ -122,6 +122,21 @@ with tempfile.TemporaryDirectory(prefix='covershell-ops-') as tmp:
   act(g,'simpleDeliver',courier='Wael',result='delivered');f=flow(g);assert f['stage']=='Espèces à remettre' and f['deliveryFee']==0
   act(g,'cash',email=WAEL,cash=199);assert flow(g)['stage']=='Clôturée'
 
+  # 8b. Add a product to an order already in delivery
+  ok('/api/data',dict(kind='inventory',item='Pochette vierge iPhone 14 2D',blankType='2D',category='Pochettes vides',quantity=5,minimum=1))
+  h=new('Client ajout',amount=150);act(h,'simpleConfirm');act(h,'simpleProduce',checked=True);act(h,'simpleShip',courier='Ayman')
+  before=db.execute("SELECT quantity FROM inventory WHERE item='Pochette vierge iPhone 14 2D'").fetchone()[0]
+  act(h,'addProduct',title='Blue Wave',collection='Ocean',model='iphone 14',quantity=1,unitPrice=129)
+  f=flow(h);o=order(h)
+  assert len(f['lines'])==2 and f['lines'][1]['model']=='iPhone 14' and f['stage']=='Expédiée',f
+  assert o['amount']==279 and o['subtotal']==279,o
+  assert db.execute("SELECT quantity FROM inventory WHERE item='Pochette vierge iPhone 14 2D'").fetchone()[0]==before-1
+  act(h,'simpleDeliver',result='delivered');assert flow(h)['cashCollected']==279
+  # and before production: no stock used yet
+  k=new('Client ajout 2');act(k,'addProduct',title='Red',model='iPhone 13 Pro',quantity=2,unitPrice=100)
+  assert order(k)['amount']==399 and flow(k)['lines'][1]['make']==2
+  assert 'obligatoire' in fail(k,'addProduct',title='X',model='',quantity=1,unitPrice=10)
+
   # 9. Courier management and permissions
   ok('/api/workflow',dict(action='courier',name='Amana',kind='company',zone='hors-casablanca',feePerDelivered=30,feePerReturn=10))
   assert any(x['name']=='Amana' and x['fee_per_delivered']==30 for x in state()['couriers'])

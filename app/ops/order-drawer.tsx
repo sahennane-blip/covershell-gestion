@@ -24,6 +24,7 @@ import {
 import type { Ops } from "./use-ops";
 import { useCatalog, CatalogLists } from "./catalog";
 import WhatsAppPanel from "./whatsapp-panel";
+import AddProduct from "./add-product";
 
 const MODELS = Array.from({ length: 8 }, (_, i) => i + 11).flatMap((n) => [
   `iPhone ${n}`,
@@ -66,6 +67,9 @@ const actionLabel: Record<string, string> = {
   simpleReship: "Renvoyée",
   simpleUnconfirm: "Remise à confirmer",
   simpleUnship: "Expédition annulée",
+  addProduct: "Produit ajouté",
+  setShipping: "Livraison modifiée",
+  waMessage: "Message WhatsApp envoyé",
 };
 const fieldLabel: Record<string, string> = {
   customer: "Client",
@@ -276,6 +280,10 @@ export default function OrderDrawer({
                     </span>
                   </div>
                 ))}
+                {flow?.simple &&
+                  ["À confirmer", "En production", "À livrer", "Expédiée"].includes(stage) && (
+                    <AddProduct key={order.id} row={row} ops={ops} />
+                  )}
               </section>
             </>
           )}
@@ -329,7 +337,7 @@ export default function OrderDrawer({
                         · {e.actor} · {dateTime(e.created_at)}
                       </span>
                     </div>
-                    {d.after && (
+                    {d.after && !d.added && (
                       <ul className="diff">
                         {Object.keys(d.after).map((k) => (
                           <li key={k}>
@@ -338,6 +346,12 @@ export default function OrderDrawer({
                           </li>
                         ))}
                       </ul>
+                    )}
+                    {d.added && (
+                      <small className="muted-inline">
+                        + {d.added.quantity}× {d.added.title} · {d.added.model} ·{" "}
+                        {money(d.added.unitPrice * d.added.quantity)} → total {money(d.after?.amount)}
+                      </small>
                     )}
                     {!d.after && (d.reason || d.courier || d.cashReceived !== undefined) && (
                       <small className="muted-inline">

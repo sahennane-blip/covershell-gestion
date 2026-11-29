@@ -223,3 +223,12 @@ details.panel[open]>summary{margin-bottom:14px}
 .wa-send{background:#128c4a!important}
 .fee-warning{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--warn-bg);color:var(--warn);border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600}
 .total-line{align-self:end;padding:10px 0;font-size:14px;color:var(--navy)}
+.add-product-btn{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;margin-top:4px}
+.add-product{border-top:1px dashed var(--line);padding-top:10px}
+.add-product .line-editor{grid-template-columns:repeat(6,minmax(0,1fr))}
+.add-product .line-editor>label:nth-of-type(1){grid-column:span 3}
+.add-product .line-editor>label:nth-of-type(2){grid-column:span 3}
+.add-product .line-editor>label:nth-of-type(3){grid-column:span 2}
+.add-product .line-editor>label:nth-of-type(4){grid-column:span 2}
+.add-product .line-editor>label:nth-of-type(5){grid-column:span 2}
+@media(max-width:760px){.add-product .line-editor{grid-template-columns:1fr 1fr}.add-product .line-editor>label:nth-of-type(n){grid-column:span 2}.add-product .line-editor>label:nth-of-type(4),.add-product .line-editor>label:nth-of-type(5){grid-column:span 1}}

@@ -454,6 +454,7 @@ export async function POST(req: NextRequest) {
           "simpleUnship",
           "waMessage",
           "setShipping",
+          "addProduct",
         ].includes(action)
       )
         throw Error("Utilisez le suivi simplifié.");
@@ -698,6 +699,109 @@ export async function POST(req: NextRequest) {
           f.returnClosedAt = now;
           f.stage = "Retour clôturé";
         }
+      } else if (action === "addProduct") {
+        // Add a product to an open order, even when already produced or in delivery.
+        assertStage(f, ["À confirmer", "En production", "À livrer", "Expédiée"]);
+        const qty = Math.floor(Number(d.quantity || 1));
+        const unit = Number(d.unitPrice);
+        if (!Number.isInteger(qty) || qty < 1 || qty > 99)
+          throw Error("Quantité invalide.");
+        if (!Number.isFinite(unit) || unit < 0 || unit > 10000)
+          throw Error("Prix du produit invalide.");
+        if (f.lines.length >= 20) throw Error("20 produits maximum.");
+        const model = cleanModel(d.model);
+        if (!model || model === "À préciser")
+          throw Error("Le modèle iPhone est obligatoire.");
+        let line: any = {
+          title: requiredText(cleanLabel(d.title, 180), "Design", 180),
+          collection: cleanLabel(d.collection, 80) || "Hors collection",
+          model,
+          type: "2D",
+          quantity: qty,
+          artworkRef: "",
+          reserved: [],
+          make: qty,
+          addedAt: now,
+        };
+        [line] = resolveOrderDesigns([line], await rows("SELECT * FROM artworks"));
+        const produced = ["À livrer", "Expédiée"].includes(f.stage);
+        if (produced) {
+          // Already-packed order: make this product now (finished stock first, then blanks).
+          const available = await rows(
+            "SELECT * FROM finished_units WHERE artwork_ref IN (?,?) AND model=? AND type=? AND state='available' ORDER BY created_at",
+            line.artworkRef,
+            designKey(line.title),
+            line.model,
+            line.type,
+          );
+          const selected = available.filter((u) => compatible(u, line)).slice(0, qty);
+          line.reserved = selected.map((u) => u.id);
+          line.make = qty - selected.length;
+          for (const u of selected) {
+            guard(
+              "EXISTS(SELECT 1 FROM finished_units WHERE id=? AND state='available')",
+              u.id,
+            );
+            sql(
+              "UPDATE finished_units SET state='reserved',order_id=? WHERE id=?",
+              id,
+              u.id,
+            );
+          }
+          f.reused = (f.reused || 0) + selected.length;
+          const blankStock = await rows(
+            "SELECT * FROM inventory WHERE category='Pochettes vides'",
+          );
+          const consumes = planBlankConsumption([line], blankStock);
+          for (const stock of blankStock.filter((st) => consumes.has(st.id)))
+            guard(
+              "EXISTS(SELECT 1 FROM inventory WHERE id=? AND item=? AND category=? AND blank_type IS ?)",
+              stock.id,
+              stock.item,
+              stock.category,
+              stock.blank_type,
+            );
+          consume(consumes);
+        }
+        f.lines = [...f.lines, line];
+        const fee = order.shipping_fee ?? 0;
+        const sub =
+          Math.round(((order.subtotal ?? order.amount - fee) + unit * qty) * 100) / 100;
+        const amount = Math.round((sub + fee) * 100) / 100;
+        let items: any[] = [];
+        try {
+          items = JSON.parse(order.line_items || "[]");
+        } catch {}
+        if (!Array.isArray(items) || !items.length)
+          items = f.lines.slice(0, -1).map((l) => ({
+            title: l.title,
+            collection: l.collection,
+            model: l.model,
+            type: l.type,
+            quantity: l.quantity,
+          }));
+        items.push({
+          title: line.title,
+          collection: line.collection,
+          model: line.model,
+          type: line.type,
+          quantity: qty,
+          unitPrice: unit,
+        });
+        sql(
+          "UPDATE orders SET line_items=?,subtotal=?,shipping_fee=?,amount=? WHERE id=?",
+          JSON.stringify(items),
+          sub,
+          fee,
+          amount,
+          id,
+        );
+        editDetail = {
+          added: { title: line.title, model: line.model, quantity: qty, unitPrice: unit },
+          before: { amount: order.amount },
+          after: { amount },
+          producedNow: produced,
+        };
       } else if (action === "setShipping") {
         // Adjust the delivery fee (e.g. client outside Casablanca chose "Casablanca").
         assertStage(f, orderEditableStages);
