@@ -20,8 +20,17 @@ const localBindingConfig = {
   main: "vinext/server/fetch-handler",
   compatibility_flags: ["nodejs_compat"],
   workers_dev: true,
-  // Keep the variables set in the Cloudflare dashboard (CF_ACCESS_*) across deploys.
+  // Keep variables/secrets set in the Cloudflare dashboard across deploys.
   keep_vars: true,
+  // Production (Cloudflare Workers Builds): Cloudflare Access identifiers (not secrets).
+  vars: process.env.WORKERS_CI
+    ? {
+        HOSTING: "cloudflare",
+        CF_ACCESS_TEAM_DOMAIN: "winter-meadow-c7fc.cloudflareaccess.com",
+        CF_ACCESS_AUD:
+          "971f78a74568ac3dbe5064601475ca576a51dfa99864e3675c9af81b330e8e9c",
+      }
+    : {},
   d1_databases: d1
     ? [
         {
