@@ -40,6 +40,7 @@ export type OpsData = {
   couriers: Courier[];
   operator: string | null;
   serverTime?: string;
+  buildId?: string;
 };
 export type Row = { order: OpsOrder; flow?: OpsFlow; stage: string };
 

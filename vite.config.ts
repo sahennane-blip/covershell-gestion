@@ -70,7 +70,10 @@ export default defineConfig(async () => {
   // Wrangler snapshots its log path while the Cloudflare plugin is imported.
   const { cloudflare } = await import("@cloudflare/vite-plugin");
 
+  // One id per build: the page compares it with the server to offer a refresh.
+  const buildId = process.env.WORKERS_CI_COMMIT_SHA || String(Date.now());
   return {
+    define: { __BUILD_ID__: JSON.stringify(buildId) },
     server: {
       ...(managedLinux
         ? { host: "0.0.0.0", allowedHosts: ["terminal.local"] }

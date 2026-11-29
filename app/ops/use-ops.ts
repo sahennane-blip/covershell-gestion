@@ -11,6 +11,7 @@ export function useOps() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [updatedAt, setUpdatedAt] = useState<number>(0);
+  const [outdated, setOutdated] = useState(false);
   const inflight = useRef<Promise<void> | null>(null);
 
   const reload = useCallback(async () => {
@@ -28,7 +29,9 @@ export function useOps() {
           couriers: d.couriers || [],
           operator: d.operator,
           serverTime: d.serverTime,
+          buildId: d.buildId,
         });
+        if (d.buildId && d.buildId !== __BUILD_ID__) setOutdated(true);
         setUpdatedAt(Date.now());
         setError("");
       } catch (e) {
@@ -99,6 +102,6 @@ export function useOps() {
     [reload],
   );
 
-  return { data, loading, error, reload, act, actMany, updatedAt };
+  return { data, loading, error, reload, act, actMany, updatedAt, outdated };
 }
 export type Ops = ReturnType<typeof useOps>;

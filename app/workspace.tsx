@@ -981,6 +981,12 @@ export default function Workspace() {
           </>
         )}
       </main>
+      {ops.outdated && (
+        <div className="update-bar" role="status">
+          Nouvelle version de la plateforme disponible.
+          <button onClick={() => window.location.reload()}>Actualiser</button>
+        </div>
+      )}
       {openRow && (
         <OrderDrawer row={openRow} ops={ops} onClose={() => setOpenOrder(null)} />
       )}

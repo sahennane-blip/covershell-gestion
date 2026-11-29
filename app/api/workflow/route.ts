@@ -129,6 +129,7 @@ export async function GET(req: NextRequest) {
       couriers: courierRows,
       ...(orderRows ? { orders: orderRows } : {}),
       serverTime: new Date().toISOString(),
+      buildId: __BUILD_ID__,
     });
   } catch (e) {
     console.error(e);
