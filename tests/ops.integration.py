@@ -131,7 +131,10 @@ with tempfile.TemporaryDirectory(prefix='covershell-ops-') as tmp:
   assert len(f['lines'])==2 and f['lines'][1]['model']=='iPhone 14' and f['stage']=='Expédiée',f
   assert o['amount']==279 and o['subtotal']==279,o
   assert db.execute("SELECT quantity FROM inventory WHERE item='Pochette vierge iPhone 14 2D'").fetchone()[0]==before-1
+  act(h,'setTracking',tracking='TW-999');assert flow(h)['tracking']=='TW-999'
   act(h,'simpleDeliver',result='delivered');assert flow(h)['cashCollected']==279
+  act(h,'setTracking',tracking='TW-1000');assert flow(h)['tracking']=='TW-1000' and flow(h)['stage']=='Espèces à remettre'
+  assert 'Aucune' in fail(h,'setTracking',tracking='TW-1000')
   # and before production: no stock used yet
   k=new('Client ajout 2');act(k,'addProduct',title='Red',model='iPhone 13 Pro',quantity=2,unitPrice=100)
   assert order(k)['amount']==399 and flow(k)['lines'][1]['make']==2

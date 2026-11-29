@@ -456,6 +456,7 @@ export async function POST(req: NextRequest) {
           "waMessage",
           "setShipping",
           "addProduct",
+          "setTracking",
         ].includes(action)
       )
         throw Error("Utilisez le suivi simplifié.");
@@ -700,6 +701,17 @@ export async function POST(req: NextRequest) {
           f.returnClosedAt = now;
           f.stage = "Retour clôturé";
         }
+      } else if (action === "setTracking") {
+        // Tracking number (optional) for shipped / delivered orders.
+        assertStage(f, ["Expédiée", "Espèces à remettre", "Clôturée", "Retour en cours", "Retour clôturé"]);
+        const tracking = String(d.tracking || "").trim().slice(0, 80) || undefined;
+        if ((tracking || "") === (f.tracking || ""))
+          throw Error("Aucune modification à enregistrer.");
+        editDetail = {
+          before: { tracking: f.tracking || null },
+          after: { tracking: tracking || null },
+        };
+        f.tracking = tracking;
       } else if (action === "addProduct") {
         // Add a product to an open order, even when already produced or in delivery.
         assertStage(f, ["À confirmer", "En production", "À livrer", "Expédiée"]);

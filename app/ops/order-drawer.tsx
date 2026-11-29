@@ -69,6 +69,7 @@ const actionLabel: Record<string, string> = {
   simpleUnship: "Expédition annulée",
   addProduct: "Produit ajouté",
   setShipping: "Livraison modifiée",
+  setTracking: "N° de suivi",
   waMessage: "Message WhatsApp envoyé",
 };
 const fieldLabel: Record<string, string> = {
@@ -80,6 +81,8 @@ const fieldLabel: Record<string, string> = {
   amount: "Montant",
   channel: "Canal",
   lines: "Produits",
+  tracking: "N° de suivi",
+  shippingFee: "Livraison",
 };
 const show = (v: unknown) =>
   Array.isArray(v)
@@ -250,12 +253,18 @@ export default function OrderDrawer({
                 {flow?.courier && (
                   <div className="kv">
                     <span>Livreur</span>
-                    <strong>
-                      {flow.courier}
-                      {flow.tracking ? " · suivi " + flow.tracking : ""}
-                    </strong>
+                    <strong>{flow.courier}</strong>
                   </div>
                 )}
+                {flow?.simple &&
+                  ["Expédiée", "Espèces à remettre", "Clôturée", "Retour en cours", "Retour clôturé"].includes(stage) && (
+                    <TrackingField
+                      key={flow.revision}
+                      value={flow.tracking || ""}
+                      busy={busy}
+                      onSave={(tracking) => run("setTracking", { tracking })}
+                    />
+                  )}
                 {flow?.reason && (
                   <div className="kv">
                     <span>Dernier motif</span>
@@ -835,3 +844,54 @@ function EditForm({
   );
 }
 export { ago };
+
+function TrackingField({
+  value,
+  busy,
+  onSave,
+}: {
+  value: string;
+  busy: boolean;
+  onSave: (tracking: string) => void;
+}) {
+  const [text, setText] = useState(value);
+  const [editing, setEditing] = useState(false);
+  if (!editing)
+    return (
+      <div className="kv">
+        <span>N° de suivi</span>
+        <strong>
+          {value || <span className="muted-inline">Aucun (facultatif)</span>}{" "}
+          <button className="textbutton" onClick={() => setEditing(true)}>
+            {value ? "Modifier" : "Ajouter"}
+          </button>
+        </strong>
+      </div>
+    );
+  return (
+    <form
+      className="kv tracking-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(text);
+      }}
+    >
+      <span>N° de suivi</span>
+      <div className="button-row">
+        <input
+          autoFocus
+          value={text}
+          maxLength={80}
+          placeholder="Ex. TW123456 (laisser vide pour retirer)"
+          onChange={(e) => setText(e.target.value)}
+        />
+        <button className="primary" disabled={busy}>
+          Enregistrer
+        </button>
+        <button type="button" className="ghost" onClick={() => { setText(value); setEditing(false); }}>
+          Annuler
+        </button>
+      </div>
+    </form>
+  );
+}

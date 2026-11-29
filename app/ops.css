@@ -235,3 +235,5 @@ details.panel[open]>summary{margin-bottom:14px}
 .update-bar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:60;background:var(--navy);color:#fff;border-radius:14px;padding:10px 12px 10px 16px;display:flex;align-items:center;gap:12px;font-weight:700;font-size:14px;box-shadow:0 10px 30px #0b205740}
 .update-bar button{border:0;background:#fff;color:var(--navy);font-weight:800;border-radius:10px;padding:8px 14px;cursor:pointer}
 @media(max-width:760px){.update-bar{bottom:84px;width:calc(100% - 24px);justify-content:space-between}}
+.tracking-form input{flex:1;min-width:160px;border:1px solid #d9d3ca;border-radius:10px;padding:8px 10px;font:inherit}
+.tracking-form .button-row .primary,.tracking-form .button-row .ghost{min-height:38px}
