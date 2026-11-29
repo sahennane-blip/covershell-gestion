@@ -64,6 +64,7 @@ const actionLabel: Record<string, string> = {
   simpleReturn: "Retour réceptionné",
   simpleReship: "Renvoyée",
   simpleUnconfirm: "Remise à confirmer",
+  simpleUnship: "Expédition annulée",
 };
 const fieldLabel: Record<string, string> = {
   customer: "Client",
@@ -500,6 +501,13 @@ function StageActions({
             </button>
             <button className="ghost danger" onClick={() => setMore(more === "ret" ? null : "ret")}>
               Retour (refusée)
+            </button>
+            <button
+              className="ghost"
+              disabled={busy}
+              onClick={() => run("simpleUnship", { reason: "Remise en « prête à expédier »" })}
+            >
+              Annuler l’expédition
             </button>
           </div>
           {more === "nd" && (

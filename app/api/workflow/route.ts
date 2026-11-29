@@ -451,6 +451,7 @@ export async function POST(req: NextRequest) {
           "simpleReturn",
           "simpleReship",
           "simpleUnconfirm",
+          "simpleUnship",
         ].includes(action)
       )
         throw Error("Utilisez le suivi simplifié.");
@@ -697,6 +698,14 @@ export async function POST(req: NextRequest) {
           f.returnClosedAt = now;
           f.stage = "Retour clôturé";
         }
+      } else if (action === "simpleUnship") {
+        // Shipment entered by mistake / parcel taken back before delivery.
+        assertStage(f, ["Expédiée"]);
+        f.reason = String(d.reason || "").trim().slice(0, 500) || "Expédition annulée";
+        f.courier = undefined;
+        f.tracking = undefined;
+        f.shippedAt = undefined;
+        f.stage = "À livrer";
       } else if (action === "simpleUnconfirm") {
         // Undo a confirmation by mistake (nothing produced yet).
         assertStage(f, ["En production"]);
