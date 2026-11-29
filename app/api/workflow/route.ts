@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { canDeleteExpense } from "@/lib/expense-permissions";
 import { storeCatalog } from "@/lib/store-catalog";
 import { operationActor, operators } from "@/lib/operations-access";
 import { env } from "cloudflare:workers";
@@ -461,6 +462,7 @@ export async function POST(req: NextRequest) {
           "setTracking",
           "setCourier",
           "simpleUncash",
+          "feeCharge",
         ].includes(action)
       )
         throw Error("Utilisez le suivi simplifié.");
@@ -649,6 +651,30 @@ export async function POST(req: NextRequest) {
           f.returnedAt = now;
           f.stage = "Retour en cours";
         } else throw Error("Résultat invalide.");
+      } else if (action === "feeCharge") {
+        // Edit or remove the automatic courier-fee charge of a collected order.
+        if (
+          !canDeleteExpense(
+            req.headers,
+            (env as unknown as Record<string, string>).COVERSHELL_OWNER_USER_ID,
+          )
+        )
+          throw Error("Seuls Saad et Wael peuvent modifier les charges.");
+        assertStage(f, ["Clôturée"]);
+        const before = { deliveryFee: f.deliveryFee ?? null, hidden: !!f.feeChargeHidden };
+        if (d.hidden === true) {
+          f.feeChargeHidden = true;
+        } else {
+          const fee = Number(d.amount);
+          if (!Number.isFinite(fee) || fee <= 0 || fee > 1000)
+            throw Error("Montant des frais invalide.");
+          f.deliveryFee = Math.round(fee * 100) / 100;
+          f.feeChargeHidden = undefined;
+        }
+        const after = { deliveryFee: f.deliveryFee ?? null, hidden: !!f.feeChargeHidden };
+        if (JSON.stringify(before) === JSON.stringify(after))
+          throw Error("Aucune modification à enregistrer.");
+        editDetail = { before, after };
       } else if (action === "simpleUncash") {
         // Closed by mistake: the courier has not handed the money over yet.
         assertStage(f, ["Clôturée"]);

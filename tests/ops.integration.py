@@ -197,6 +197,14 @@ with tempfile.TemporaryDirectory(prefix='covershell-ops-') as tmp:
   act(g,'simpleUncash');f=flow(g);assert f['stage']=='Espèces à remettre' and 'cashReceived' not in f and f['cashCollected']==199,f
   assert {'courier':'Wael','amount':199} in ok('/api/data')['finance']['courierBalances']
   act(g,'cash',email=WAEL,cash=199);assert flow(g)['stage']=='Clôturée'
+  # 8h. Automatic TAWSSIL charge: edit amount, then delete (balance unchanged)
+  d0=ok('/api/data');bal=d0['finance']['indicativeBalance'];aid=g2
+  assert any(e['orderId']==aid for e in d0['autoExpenses'])
+  act(aid,'feeCharge',amount=35);d1=ok('/api/data')
+  assert next(e for e in d1['autoExpenses'] if e['orderId']==aid)['amount']==35 and d1['finance']['indicativeBalance']==bal
+  act(aid,'feeCharge',hidden=True);d2=ok('/api/data')
+  assert not any(e['orderId']==aid for e in d2['autoExpenses']) and d2['finance']['indicativeBalance']==bal and flow(aid)['deliveryFee']==35
+  code,_=req('/api/workflow',dict(orderId=aid,action='feeCharge',revision=flow(aid)['revision'],amount=33),AYMAN);assert code==400
   # 9. Courier management and permissions
   ok('/api/workflow',dict(action='courier',name='Amana',kind='company',zone='hors-casablanca',feePerDelivered=30,feePerReturn=10))
   assert any(x['name']=='Amana' and x['fee_per_delivered']==30 for x in state()['couriers'])

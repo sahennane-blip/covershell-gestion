@@ -134,6 +134,7 @@ export default function Workspace() {
       autoExpenses?: {
         id: string;
         auto: true;
+        orderId: number;
         label: string;
         category: string;
         amount: number;
@@ -362,6 +363,28 @@ export default function Workspace() {
       setError(e instanceof Error ? e.message : "Suppression impossible.");
     } finally {
       setRemoving(null);
+    }
+  };
+  const [feeEdit, setFeeEdit] = useState<{ id: string; value: string } | null>(null);
+  const [feeBusy, setFeeBusy] = useState(false);
+  const feeAction = async (
+    e: { orderId: number; label: string; amount: number },
+    values: Record<string, unknown>,
+    done: string,
+  ) => {
+    const flow = ops.data.flows.find((f) => f.orderId === e.orderId);
+    if (!flow || feeBusy) return;
+    setFeeBusy(true);
+    setError("");
+    try {
+      await ops.act(flow, "feeCharge", values);
+      await refresh();
+      setFeeEdit(null);
+      setSuccess(done);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Modification impossible.");
+    } finally {
+      setFeeBusy(false);
     }
   };
   const removeExpense = async (e: Expense) => {
@@ -945,9 +968,56 @@ export default function Workspace() {
                               {e.operationDate ? " · " + day(e.operationDate + "T12:00:00") : ""}
                             </small>
                           </span>
-                          <span className="expense-actions">
-                            <strong>{money(e.amount)}</strong>
-                          </span>
+                          {feeEdit?.id === e.id ? (
+                            <form
+                              className="expense-actions"
+                              onSubmit={(ev) => {
+                                ev.preventDefault();
+                                void feeAction(e, { amount: Number(feeEdit.value) }, "Frais modifiés : " + money(Number(feeEdit.value)) + ".");
+                              }}
+                            >
+                              <input
+                                type="number"
+                                min="0.01"
+                                step="0.01"
+                                autoFocus
+                                style={{ width: 90 }}
+                                value={feeEdit.value}
+                                onChange={(ev) => setFeeEdit({ id: e.id, value: ev.target.value })}
+                              />
+                              <button className="textbutton" disabled={feeBusy}>
+                                Enregistrer
+                              </button>
+                              <button type="button" className="textbutton" onClick={() => setFeeEdit(null)}>
+                                Annuler
+                              </button>
+                            </form>
+                          ) : (
+                            <span className="expense-actions">
+                              <strong>{money(e.amount)}</strong>
+                              {data.canEditExpense && (
+                                <button
+                                  className="textbutton"
+                                  disabled={feeBusy}
+                                  onClick={() => setFeeEdit({ id: e.id, value: String(e.amount) })}
+                                >
+                                  Modifier
+                                </button>
+                              )}
+                              {data.canDeleteExpense && (
+                                <button
+                                  className="textbutton delete-button"
+                                  disabled={feeBusy}
+                                  onClick={() =>
+                                    confirm("Supprimer la charge « " + e.label + " » de " + money(e.amount) + " ?") &&
+                                    void feeAction(e, { hidden: true }, "Charge supprimée.")
+                                  }
+                                >
+                                  Supprimer
+                                </button>
+                              )}
+                            </span>
+                          )}
                         </div>
                       ))}
                     {data.expenses

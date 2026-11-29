@@ -41,6 +41,8 @@ export type Flow = {
   lastAttemptAt?: string;
   settlementId?: string;
   settledAt?: string;
+  /** Automatic courier-fee charge removed from Finances by the user. */
+  feeChargeHidden?: boolean;
   editedAt?: string;
   waSentAt?: string;
   waCount?: number;

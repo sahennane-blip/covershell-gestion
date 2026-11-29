@@ -4,6 +4,7 @@ type CashFlow = {
   courier?: string;
   deliveryFee?: number;
   stage?: string;
+  feeChargeHidden?: boolean;
 };
 export type FinanceSummary = {
   openingBalance: number;
@@ -19,7 +20,7 @@ export type FinanceSummary = {
 
 /** A delivered order is "encaissée" once closed: its courier fee becomes a charge. */
 export const isFeeCharged = (f: CashFlow) =>
-  f.stage === "Clôturée" && cents(f.deliveryFee) > 0;
+  f.stage === "Clôturée" && cents(f.deliveryFee) > 0 && !f.feeChargeHidden;
 const cents = (value: unknown) => {
   const n = Number(value);
   return Number.isFinite(n) ? Math.round(n * 100) : 0;
