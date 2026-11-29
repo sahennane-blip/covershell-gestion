@@ -29,6 +29,8 @@ const CLOSED = ["Clôturée", "Annulée", "Retour clôturé"];
 
 export async function POST(req: NextRequest) {
   await req.text();
+  // ?closed=1 also converts closed legacy orders (stage kept) so they can be corrected.
+  const withClosed = new URL(req.url).searchParams.get("closed") === "1";
   if (req.headers.get("oai-authenticated-user-email")?.toLowerCase() !== OWNER_EMAIL)
     return NextResponse.json({ error: "Réservé au propriétaire." }, { status: 403 });
   const origin = req.headers.get("origin");
@@ -47,9 +49,18 @@ export async function POST(req: NextRequest) {
   const done: { orderId: number; from: string; to: string }[] = [];
   for (const r of rows) {
     const f = JSON.parse(r.payload) as Flow & Record<string, unknown>;
-    if (CLOSED.includes(f.stage)) continue;
     const from = f.stage;
     let changed = false;
+    if (CLOSED.includes(f.stage)) {
+      if (!withClosed || f.simple) continue;
+      f.simple = true;
+      f.lines = (f.lines || []).map((l) => ({
+        ...l,
+        reserved: Array.isArray(l.reserved) ? l.reserved : [],
+        make: l.make ?? 0,
+      }));
+      changed = true;
+    } else {
     if (!f.simple) {
       const to = MAP[f.stage];
       if (!to) continue;
@@ -72,6 +83,7 @@ export async function POST(req: NextRequest) {
         }
         return l;
       });
+    }
     if (!changed) continue;
     stmts.push(
       db
