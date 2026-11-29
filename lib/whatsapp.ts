@@ -32,7 +32,8 @@ export function confirmationMessage(order: OrderLike, lines: Line[]) {
     .filter(Boolean)
     .filter((v, i, a) => i === 0 || !String(a[0]).toLowerCase().includes(String(v).toLowerCase()))
     .join(", ");
-  return `Bonjour ${order.customer.trim()} مرحبا
+  const name = order.customer.replace(/[\s\-–—.,]+$/u, "").replace(/^[\s\-–—]+/u, "").trim();
+  return `Bonjour ${name} مرحبا
 
 Merci pour votre commande CoverShell :
 
