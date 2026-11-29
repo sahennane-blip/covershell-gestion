@@ -20,13 +20,18 @@ const localBindingConfig = {
   main: "vinext/server/fetch-handler",
   compatibility_flags: ["nodejs_compat"],
   workers_dev: true,
+  // Keep the variables set in the Cloudflare dashboard (CF_ACCESS_*) across deploys.
+  keep_vars: true,
   d1_databases: d1
     ? [
         {
           binding: d1,
           database_name: process.env.D1_DATABASE_NAME || "covershell",
           database_id:
-            process.env.D1_DATABASE_ID || SITE_CREATOR_PLACEHOLDER_DATABASE_ID,
+            process.env.D1_DATABASE_ID ||
+            (process.env.WORKERS_CI
+              ? "e14ac3b2-bb1f-4f5f-a835-6e48b57d8e71" // CoverShell production D1
+              : SITE_CREATOR_PLACEHOLDER_DATABASE_ID),
           migrations_dir: "../../drizzle",
         },
       ]

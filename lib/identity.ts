@@ -91,6 +91,8 @@ async function verifyAccessJwt(token: string, team: string, aud: string) {
 export async function accessEmail(headers: Headers) {
   const team = vars().CF_ACCESS_TEAM_DOMAIN;
   const aud = vars().CF_ACCESS_AUD;
+  // Deployed on our own Cloudflare account but Access not configured yet: fail closed.
+  if (!team && vars().HOSTING === "cloudflare") return null;
   if (!team) return undefined;
   const token =
     headers.get("cf-access-jwt-assertion") ||
