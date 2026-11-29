@@ -413,7 +413,7 @@ export default function Board({
                         <strong>{r.order.customer}</strong>
                         <span className="card-products">
                           {items
-                            .map((i) => `${i.quantity}× ${i.title} · ${i.model} ${i.type}`)
+                            .map((i) => `${i.quantity}× ${i.title} · ${i.model}`)
                             .join(" / ")}
                         </span>
                         <span className="card-meta">
@@ -422,7 +422,7 @@ export default function Board({
                           {itemCount(items) > 1 ? ` · ${itemCount(items)} pochettes` : ""}
                         </span>
                         <span className="card-tags">
-                          {missing && <em className="tag warn">Modèle/type à préciser</em>}
+                          {missing && <em className="tag warn">Modèle à préciser</em>}
                           {!!r.flow?.attempts && r.stage === "À confirmer" && (
                             <em className="tag">Sans réponse ×{r.flow.attempts}</em>
                           )}

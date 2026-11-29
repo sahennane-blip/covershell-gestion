@@ -127,7 +127,7 @@ export default function OrdersList({
                   <td className="wrapcell">
                     {items.map((i, k) => (
                       <small key={k}>
-                        {i.quantity}× {i.title} · {i.model} · {i.type}
+                        {i.quantity}× {i.title} · {i.model}
                       </small>
                     ))}
                   </td>

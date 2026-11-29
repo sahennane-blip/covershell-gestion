@@ -31,7 +31,7 @@ const modelFrom = (s: string) =>
   s.match(/iPhone\s*(1[1-8])\s*(Pro Max|Pro|Plus|Air|mini)?/i)?.[0] ||
   "À préciser";
 const typeFrom = (s: string) =>
-  /\b2D\b/i.test(s) ? "2D" : /\b3D\b/i.test(s) ? "3D" : "À préciser";
+  /\b3D\b/i.test(s) ? "3D" : "2D"; // 2D only since Nov. 2026
 const addressFrom = (a?: Record<string, string>) =>
   a
     ? [a.address1, a.address2, a.city, a.province, a.zip, a.country]

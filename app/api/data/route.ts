@@ -92,6 +92,8 @@ export async function POST(req: NextRequest) {
     const db = getDb();
     const now = new Date().toISOString();
     if (data.kind === "orders") {
+      // CoverShell only sells 2D cases now: 2D unless 3D is explicitly given.
+      data.type = data.type === "3D" ? "3D" : "2D";
       if (
         !data.customer ||
         !String(data.deliveryAddress || "").trim() ||
@@ -117,6 +119,7 @@ export async function POST(req: NextRequest) {
           title: cleanLabel(i.title, 180),
           collection: cleanLabel(i.collection, 80),
           model: cleanModel(i.model),
+          type: i.type === "3D" ? "3D" : "2D",
           quantity: Number(i.quantity),
         })),
       ];
@@ -222,6 +225,8 @@ export async function PATCH(req: NextRequest) {
       id = Number(data.id);
     if (!Number.isInteger(id) || id < 1) throw Error("ID invalide");
     if (data.kind === "orders") {
+      // CoverShell only sells 2D cases now: 2D unless 3D is explicitly given.
+      data.type = data.type === "3D" ? "3D" : "2D";
       if (data.status !== undefined) {
         throw Error("Utilisez les étapes du workflow pour changer le statut");
       } else if (

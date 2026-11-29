@@ -14,7 +14,7 @@ const blank = (): Line => ({
   title: "",
   collection: "",
   model: "",
-  type: "3D",
+  type: "2D",
   quantity: 1,
 });
 
@@ -178,16 +178,6 @@ export default function NewOrder({
                   placeholder="iPhone 15 Pro"
                   onChange={(e) => set(k, { model: e.target.value })}
                 />
-              </label>
-              <label>
-                Type
-                <select
-                  value={l.type}
-                  onChange={(e) => set(k, { type: e.target.value })}
-                >
-                  <option>3D</option>
-                  <option>2D</option>
-                </select>
               </label>
               <label>
                 Qté

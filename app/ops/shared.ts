@@ -197,12 +197,7 @@ export function suggestCourier(o: OpsOrder, couriers: Courier[]) {
 
 /** Needs attention before production can be validated. */
 export function missingInfo(items: Item[]) {
-  return items.some(
-    (i) =>
-      !i.model ||
-      i.model === "À préciser" ||
-      !["2D", "3D"].includes(i.type),
-  );
+  return items.some((i) => !i.model || i.model === "À préciser");
 }
 
 export function buildRows(data: OpsData): Row[] {

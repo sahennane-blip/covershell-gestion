@@ -469,7 +469,7 @@ export async function POST(req: NextRequest) {
             !line.model ||
             line.model === "À préciser"
           )
-            throw Error("Renseignez le modèle et le type de chaque produit.");
+            throw Error("Renseignez le modèle de chaque produit.");
       };
       const consumptionDetails: { inventoryId: number; quantity: number }[] =
         [];
@@ -501,12 +501,10 @@ export async function POST(req: NextRequest) {
         if (!Array.isArray(d.lines) || d.lines.length !== f.lines.length)
           throw Error("Produits invalides.");
         f.lines = f.lines.map((l, i) => {
-          if (!["2D", "3D"].includes(d.lines[i].type))
-            throw Error("Type invalide.");
           return {
             ...l,
             model: requiredText(d.lines[i].model, "Modèle", 80),
-            type: d.lines[i].type,
+            type: d.lines[i].type === "3D" ? "3D" : "2D",
           };
         });
         f.lines = resolveOrderDesigns(
@@ -754,7 +752,7 @@ export async function POST(req: NextRequest) {
             title: cleanLabel(l.title, 180),
             collection: cleanLabel(l.collection, 80) || "Hors collection",
             model: cleanModel(l.model),
-            type: l.type,
+            type: l.type === "3D" ? "3D" : "2D",
             quantity: Math.floor(Number(l.quantity)),
           }));
           if (!next.length || next.length > 20)
@@ -762,7 +760,6 @@ export async function POST(req: NextRequest) {
           for (const l of next) {
             if (!l.title) throw Error("Le design de chaque produit est obligatoire.");
             if (!l.model) throw Error("Le modèle de chaque produit est obligatoire.");
-            if (!["2D", "3D"].includes(l.type)) throw Error("Choisissez 2D ou 3D.");
             if (!Number.isInteger(l.quantity) || l.quantity < 1 || l.quantity > 99)
               throw Error("Quantité invalide.");
           }

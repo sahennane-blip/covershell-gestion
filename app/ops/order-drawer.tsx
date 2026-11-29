@@ -81,7 +81,7 @@ const show = (v: unknown) =>
     ? v
         .map(
           (l: any) =>
-            `${l.quantity}× ${l.title} · ${l.model} · ${l.type}`,
+            `${l.quantity}× ${l.title} · ${l.model}`,
         )
         .join(" / ")
     : v === null || v === undefined || v === ""
@@ -261,7 +261,7 @@ export default function OrderDrawer({
                         missingInfo([i]) ? "warn-text" : "muted-inline"
                       }
                     >
-                      {i.model || "Modèle ?"} · {i.type || "Type ?"}
+                      {i.model || "Modèle ?"}
                       {i.collection ? " · " + i.collection : ""}
                     </span>
                   </div>
@@ -409,8 +409,7 @@ function StageActions({
         <form className="stack" onSubmit={form("simpleProduce", () => ({ checked: true }))}>
           {missing && (
             <p className="alert">
-              Précisez le modèle et le type (2D/3D) de chaque produit avant de
-              valider.{" "}
+              Précisez le modèle iPhone de chaque produit avant de valider.{" "}
               <button type="button" className="textbutton" onClick={onEdit}>
                 Modifier
               </button>
@@ -646,7 +645,7 @@ function EditForm({
       title: i.title,
       collection: i.collection || "",
       model: i.model === "À préciser" ? "" : i.model,
-      type: ["2D", "3D"].includes(i.type) ? i.type : "",
+      type: "2D",
       quantity: i.quantity,
     })),
   );
@@ -745,19 +744,6 @@ function EditForm({
             />
           </label>
           <label>
-            Type
-            <select
-              value={l.type}
-              disabled={!productsEditable}
-              required
-              onChange={(e) => set(k, { type: e.target.value })}
-            >
-              <option value="">Choisir</option>
-              <option>2D</option>
-              <option>3D</option>
-            </select>
-          </label>
-          <label>
             Qté
             <input
               type="number"
@@ -786,7 +772,7 @@ function EditForm({
           onClick={() =>
             setLines([
               ...lines,
-              { title: "", collection: "", model: "", type: "3D", quantity: 1 },
+              { title: "", collection: "", model: "", type: "2D", quantity: 1 },
             ])
           }
         >

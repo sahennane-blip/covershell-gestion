@@ -191,7 +191,6 @@ export default function Dashboard({
   });
   const byCollection = groupCounts(lines, (i) => i.collection || "", qty);
   const byModel = groupCounts(lines, (i) => (i.model && i.model !== "À préciser" ? cleanModel(i.model) : "À préciser"), qty);
-  const byType = groupCounts(lines, (i) => i.type, qty);
   const byDesign = groupCounts(lines, (i) => i.title, qty).slice(0, 8);
   const byCity = groupCounts(cur.kept, (r) =>
     isCasablanca(r.order.city || r.order.deliveryAddress)
@@ -412,7 +411,6 @@ export default function Dashboard({
           <Bars title="Par collection (pochettes)" rows={byCollection} />
           <Bars title="Par modèle iPhone" rows={byModel} />
           <Bars title="Top designs" rows={byDesign} />
-          <Bars title="2D / 3D" rows={byType} />
           <Bars title="Par ville" rows={byCity} />
           <section className="panel">
             <h2>Livreurs</h2>
