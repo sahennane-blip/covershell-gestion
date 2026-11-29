@@ -42,6 +42,8 @@ export type Flow = {
   settlementId?: string;
   settledAt?: string;
   editedAt?: string;
+  waSentAt?: string;
+  waCount?: number;
 };
 export const roles: Record<string, string[]> = {
   map: ["Kaoutar", "Saad"],

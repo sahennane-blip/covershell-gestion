@@ -452,6 +452,7 @@ export async function POST(req: NextRequest) {
           "simpleReship",
           "simpleUnconfirm",
           "simpleUnship",
+          "waMessage",
         ].includes(action)
       )
         throw Error("Utilisez le suivi simplifié.");
@@ -696,6 +697,12 @@ export async function POST(req: NextRequest) {
           f.returnClosedAt = now;
           f.stage = "Retour clôturé";
         }
+      } else if (action === "waMessage") {
+        // WhatsApp confirmation message opened for sending (no stage change).
+        const text = requiredText(d.text, "Message", 4000);
+        f.waSentAt = now;
+        f.waCount = ((f.waCount as number) || 0) + 1;
+        editDetail = { message: text };
       } else if (action === "simpleUnship") {
         // Shipment entered by mistake / parcel taken back before delivery.
         assertStage(f, ["Expédiée"]);

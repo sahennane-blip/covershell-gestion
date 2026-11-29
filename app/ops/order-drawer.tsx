@@ -23,6 +23,7 @@ import {
 } from "./shared";
 import type { Ops } from "./use-ops";
 import { useCatalog, CatalogLists } from "./catalog";
+import WhatsAppPanel from "./whatsapp-panel";
 
 const MODELS = Array.from({ length: 8 }, (_, i) => i + 11).flatMap((n) => [
   `iPhone ${n}`,
@@ -270,6 +271,15 @@ export default function OrderDrawer({
             </>
           )}
 
+          {!editing && flow?.simple && (
+            <WhatsAppPanel
+              key={order.id + ":" + order.amount + ":" + (order.phone || "") + ":" + (order.deliveryAddress || "") + ":" + JSON.stringify(items)}
+              row={row}
+              items={items}
+              ops={ops}
+              defaultOpen={stage === "À confirmer"}
+            />
+          )}
           {!editing && flow?.simple && (
             <StageActions
               row={row}

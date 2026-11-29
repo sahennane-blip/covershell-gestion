@@ -215,3 +215,9 @@ details.panel[open]>summary{margin-bottom:14px}
 .board{grid-auto-columns:minmax(238px,1fr)}
 .card-ref,.age,.src{white-space:nowrap}
 .column-head h3{white-space:nowrap}
+.tag.green{background:#dcf5ec;color:#08704f}
+.wa-panel{border-color:#bfe8d7}
+.wa-panel>summary{cursor:pointer;font-weight:800;font-size:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--navy)}
+.wa-panel[open]>summary{margin-bottom:8px}
+.wa-text{width:100%;border:1px solid #d9d3ca;border-radius:12px;padding:12px;font-family:inherit;font-size:14px;line-height:1.45;color:#1d2b4f;background:#f7fcf9;resize:vertical;white-space:pre-wrap}
+.wa-send{background:#128c4a!important}

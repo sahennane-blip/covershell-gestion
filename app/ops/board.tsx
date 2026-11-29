@@ -423,6 +423,12 @@ export default function Board({
                         </span>
                         <span className="card-tags">
                           {missing && <em className="tag warn">Modèle à préciser</em>}
+                          {r.stage === "À confirmer" &&
+                            (r.flow?.waSentAt ? (
+                              <em className="tag green">WhatsApp envoyé</em>
+                            ) : (
+                              <em className="tag">Message à envoyer</em>
+                            ))}
                           {!!r.flow?.attempts && r.stage === "À confirmer" && (
                             <em className="tag">Sans réponse ×{r.flow.attempts}</em>
                           )}
