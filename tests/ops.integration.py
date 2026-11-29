@@ -113,7 +113,11 @@ with tempfile.TemporaryDirectory(prefix='covershell-ops-') as tmp:
   assert flow(a)['stage']==flow(b)['stage']=='Clôturée'
   s=ok('/api/workflow?settlements=1')['settlements'][0]
   assert s['amount']==406 and s['expected']==412 and s['fees']==66 and s['order_count']==2 and s['reference']=='VIR 28/11',s
-  fin=ok('/api/data')['finance'];assert fin['cashReceived']==406 and fin['pendingCollection']==6 and fin['deliveryFees']==66,fin
+  dd=ok('/api/data');fin=dd['finance']
+  # TAWSSIL fees become automatic charges once collected; transfer counted gross → balance unchanged
+  assert fin['cashReceived']==472 and fin['autoCharges']==66 and fin['pendingCollection']==6 and fin['deliveryFees']==66,fin
+  assert fin['indicativeBalance']==fin['openingBalance']+406-sum(e['amount'] for e in dd['expenses']),fin
+  assert sorted(e['amount'] for e in dd['autoExpenses'])==[33,33] and all(e['label'].startswith('Frais TAWSSIL') for e in dd['autoExpenses']),dd['autoExpenses']
   assert bad('/api/workflow',dict(action='settle',courier='TAWSSIL',items=[dict(orderId=a,revision=flow(a)['revision'],received=1)]))
 
   # 6. Internal courier: not delivered (stays), then returned → back to finished stock
@@ -189,6 +193,10 @@ with tempfile.TemporaryDirectory(prefix='covershell-ops-') as tmp:
   act(g2,'setCourier',courier='TAWSSIL',cash=199)
   f=flow(g2);assert f['courier']=='TAWSSIL' and f['cashCollected']==199 and f['deliveryFee']==33 and f['cashReceived']==166,f
   assert ok('/api/data')['finance']['pendingCollection']==p0
+  # 8g. Closed by mistake: back to "to collect" with the courier
+  act(g,'simpleUncash');f=flow(g);assert f['stage']=='Espèces à remettre' and 'cashReceived' not in f and f['cashCollected']==199,f
+  assert {'courier':'Wael','amount':199} in ok('/api/data')['finance']['courierBalances']
+  act(g,'cash',email=WAEL,cash=199);assert flow(g)['stage']=='Clôturée'
   # 9. Courier management and permissions
   ok('/api/workflow',dict(action='courier',name='Amana',kind='company',zone='hors-casablanca',feePerDelivered=30,feePerReturn=10))
   assert any(x['name']=='Amana' and x['fee_per_delivered']==30 for x in state()['couriers'])

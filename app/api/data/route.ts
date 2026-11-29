@@ -11,7 +11,7 @@ import {
 } from "@/db/schema";
 import { blankStockType, cleanLabel, cleanModel } from "@/lib/workflow";
 import { canDeleteExpense } from "@/lib/expense-permissions";
-import { financeSummary } from "@/lib/finance";
+import { financeSummary, isFeeCharged } from "@/lib/finance";
 import { expenseDetails } from "@/lib/expense-details";
 import { phoneNumber } from "@/lib/order-details";
 import { ensureManualReferences } from "@/lib/manual-references";
@@ -53,6 +53,25 @@ export async function GET(req: NextRequest) {
         deliveredAt: flows.get(order.id)?.deliveredAt,
       })),
       expenses: e,
+      // Courier fees (e.g. TAWSSIL 33 DH / parcel) of collected orders, automatic.
+      autoExpenses: o
+        .filter((order) => !excluded.has(order.id))
+        .flatMap((order) => {
+          const f = flows.get(order.id);
+          if (!f || !isFeeCharged(f)) return [];
+          const ref = order.shopifyOrderName || order.manualReference || "#" + order.id;
+          return [
+            {
+              id: "auto-" + order.id,
+              auto: true,
+              orderId: order.id,
+              label: "Frais " + f.courier + " · " + ref,
+              category: "Frais de livraison",
+              amount: Number(f.deliveryFee),
+              operationDate: String(f.settledAt || f.deliveredAt || order.createdAt || "").slice(0, 10) || null,
+            },
+          ];
+        }),
       inventory: i,
       finance: financeSummary(
         w

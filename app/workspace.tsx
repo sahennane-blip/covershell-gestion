@@ -131,6 +131,14 @@ export default function Workspace() {
     [data, setData] = useState<{
       orders: Order[];
       expenses: Expense[];
+      autoExpenses?: {
+        id: string;
+        auto: true;
+        label: string;
+        category: string;
+        amount: number;
+        operationDate: string | null;
+      }[];
       inventory: Stock[];
       finance: FinanceSummary;
       canEditExpense?: boolean;
@@ -878,7 +886,15 @@ export default function Workspace() {
                     )}
                     featured
                   />
-                  <Kpi label="Charges saisies" value={money(expenseTotal)} />
+                  <Kpi
+                    label="Charges"
+                    value={money(expenseTotal)}
+                    hint={
+                      data.finance.autoCharges
+                        ? "dont " + money(data.finance.autoCharges) + " de frais livreurs (auto)"
+                        : undefined
+                    }
+                  />
                   <Kpi
                     label="Encaissement en cours"
                     value={money(data.finance.pendingCollection)}
@@ -894,15 +910,18 @@ export default function Workspace() {
                   />
                 </div>
                 <p className="muted">
-                  Solde indicatif = solde initial + espèces reçues par Ayman −
-                  charges saisies. Les encaissements en cours seront intégrés
-                  après remise à Ayman.
+                  Solde indicatif = solde initial + encaissements reçus − charges.
+                  Les frais TAWSSIL (33 DH par colis livré) sont ajoutés
+                  automatiquement aux charges dès que la commande est encaissée ;
+                  le virement est alors compté avant déduction des frais, le solde
+                  reste donc exact. Les encaissements en cours seront intégrés
+                  une fois reçus.
                 </p>
                 <div className="dashgrid">
                   <Breakdown
                     title="Charges par catégorie"
                     rows={Object.entries(
-                      data.expenses.reduce(
+                      [...data.expenses, ...(data.autoExpenses || [])].reduce(
                         (a, e) => (
                           (a[e.category] = (a[e.category] || 0) + e.amount),
                           a
@@ -914,6 +933,23 @@ export default function Workspace() {
                   />
                   <section className="panel">
                     <h2>Dernières charges</h2>
+                    {(data.autoExpenses || [])
+                      .slice()
+                      .sort((a, b) => String(b.operationDate).localeCompare(String(a.operationDate)))
+                      .map((e) => (
+                        <div className="row" key={e.id}>
+                          <span>
+                            {e.label}
+                            <small>
+                              {e.category} · automatique (commande encaissée)
+                              {e.operationDate ? " · " + day(e.operationDate + "T12:00:00") : ""}
+                            </small>
+                          </span>
+                          <span className="expense-actions">
+                            <strong>{money(e.amount)}</strong>
+                          </span>
+                        </div>
+                      ))}
                     {data.expenses
                       .slice()
                       .reverse()

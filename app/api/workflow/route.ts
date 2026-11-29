@@ -460,6 +460,7 @@ export async function POST(req: NextRequest) {
           "addProduct",
           "setTracking",
           "setCourier",
+          "simpleUncash",
         ].includes(action)
       )
         throw Error("Utilisez le suivi simplifié.");
@@ -648,6 +649,21 @@ export async function POST(req: NextRequest) {
           f.returnedAt = now;
           f.stage = "Retour en cours";
         } else throw Error("Résultat invalide.");
+      } else if (action === "simpleUncash") {
+        // Closed by mistake: the courier has not handed the money over yet.
+        assertStage(f, ["Clôturée"]);
+        if (f.settlementId)
+          throw Error("Commande incluse dans un encaissement par virement : annulez l’encaissement.");
+        if (!f.deliveredAt && f.cashCollected === undefined)
+          throw Error("Commande sans livraison enregistrée.");
+        editDetail = {
+          before: { cashReceived: f.cashReceived ?? null },
+          after: { cashReceived: null },
+        };
+        if (f.cashCollected === undefined) f.cashCollected = f.cashReceived;
+        f.cashReceived = undefined;
+        f.cashDifference = undefined;
+        f.stage = "Espèces à remettre";
       } else if (action === "setCourier") {
         // Fix the courier of a shipped / delivered / returned order (fees recomputed).
         assertStage(f, ["Expédiée", "Espèces à remettre", "Clôturée", "Retour en cours"]);

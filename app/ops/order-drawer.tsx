@@ -72,6 +72,8 @@ const actionLabel: Record<string, string> = {
   setShipping: "Livraison modifiée",
   setTracking: "N° de suivi",
   setCourier: "Livreur modifié",
+  simpleUncash: "Remise à encaisser",
+  convertLegacy: "Migration",
   waMessage: "Message WhatsApp envoyé",
 };
 const fieldLabel: Record<string, string> = {
@@ -636,6 +638,21 @@ function StageActions({
           </button>
           <p className="muted">Plusieurs commandes ? Utilisez Encaissements.</p>
         </form>
+      )}
+      {stage === "Clôturée" && flow.simple && !flow.settlementId && (flow.cashReceived || 0) > 0 && (
+        <div className="stack">
+          <p className="muted">
+            {money(flow.cashReceived || 0)} reçus de {flow.courier || "livreur"}.
+            Argent pas encore remis en réalité ?
+          </p>
+          <button
+            className="ghost"
+            disabled={busy}
+            onClick={() => run("simpleUncash")}
+          >
+            Pas encore encaissé → remettre « À encaisser »
+          </button>
+        </div>
       )}
       {stage === "Retour en cours" && (
         <>
