@@ -274,7 +274,35 @@ export async function PATCH(req: NextRequest) {
         await db.select().from(inventory).where(eq(inventory.id, id))
       )[0];
       if (!current) throw Error("Article introuvable");
-      const changes: { quantity?: number; blankType?: string } = {};
+      if (data.mergeInto !== undefined) {
+        // Merge a duplicate stock line into another one of the same category.
+        const intoId = Number(data.mergeInto);
+        const target = (
+          await db.select().from(inventory).where(eq(inventory.id, intoId))
+        )[0];
+        if (!target || target.id === current.id || target.category !== current.category)
+          throw Error("Fusion impossible");
+        const { env: e } = await import("cloudflare:workers");
+        await e.DB!.batch([
+          e.DB!.prepare("UPDATE inventory SET quantity=quantity+? WHERE id=?").bind(current.quantity, target.id),
+          e.DB!.prepare("DELETE FROM inventory WHERE id=?").bind(current.id),
+          e.DB!.prepare(
+            "INSERT INTO workflow_events(id,order_id,action,actor,account,detail,created_at) VALUES(?,NULL,'inventory_merge','Ajustement de stock',?,?,?)",
+          ).bind(
+            crypto.randomUUID(),
+            req.headers.get("oai-authenticated-user-email") || "Session autorisée",
+            JSON.stringify({ from: current, into: target.id, added: current.quantity }),
+            new Date().toISOString(),
+          ),
+        ]);
+        return NextResponse.json({ ok: true });
+      }
+      const changes: { quantity?: number; blankType?: string; item?: string } = {};
+      if (data.item !== undefined) {
+        const item = String(data.item).replace(/\s+/g, " ").trim().slice(0, 120);
+        if (!item) throw Error("Nom invalide");
+        changes.item = item;
+      }
       if (data.quantity !== undefined) {
         const quantity = Number(data.quantity);
         if (!Number.isInteger(quantity) || quantity < 0)
@@ -305,6 +333,7 @@ export async function PATCH(req: NextRequest) {
               inventoryId: id,
               ...changes,
               previousBlankType: current.blankType,
+              previousItem: current.item,
             }),
             createdAt: new Date().toISOString(),
           }),
