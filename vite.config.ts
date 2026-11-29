@@ -13,15 +13,21 @@ const { d1, r2 } = hostingConfig;
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
 const managedLinux = readExecutionProfile() === "managed-linux";
 
+// Own Cloudflare account: set D1_DATABASE_ID (and optionally WORKER_NAME) in the
+// build environment. Without them the local placeholder database is used.
 const localBindingConfig = {
+  name: process.env.WORKER_NAME || "covershell-gestion",
   main: "vinext/server/fetch-handler",
   compatibility_flags: ["nodejs_compat"],
+  workers_dev: true,
   d1_databases: d1
     ? [
         {
           binding: d1,
-          database_name: "site-creator-d1",
-          database_id: SITE_CREATOR_PLACEHOLDER_DATABASE_ID,
+          database_name: process.env.D1_DATABASE_NAME || "covershell",
+          database_id:
+            process.env.D1_DATABASE_ID || SITE_CREATOR_PLACEHOLDER_DATABASE_ID,
+          migrations_dir: "../../drizzle",
         },
       ]
     : [],
