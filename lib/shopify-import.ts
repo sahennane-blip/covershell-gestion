@@ -21,6 +21,9 @@ export type Order = {
   created_at?: string;
   currency?: string;
   total_price?: string;
+  subtotal_price?: string;
+  total_shipping_price_set?: { shop_money?: { amount?: string } };
+  shipping_lines?: { title?: string; price?: string }[];
   note?: string;
   line_items?: Item[];
   shipping_address?: Record<string, string>;
@@ -237,6 +240,7 @@ export async function insertShopifyOrder(order: Order, seq: number | null = null
       customer: customer.slice(0, 120),
       deliveryAddress: address.slice(0, 500),
     city: cleanLabel(order.shipping_address?.city || order.billing_address?.city, 80) || null,
+      ...shopifyPrices(order),
       comment: String(order.note || "").slice(0, 2000),
       collection: items[0]?.collection || "Shopify",
       design: items[0]?.title || "Commande Shopify",
@@ -268,4 +272,23 @@ export async function verifyShopifyHmac(body: string, hmac: string, secret: stri
   for (let i = 0; i < expected.length; i++)
     diff |= expected.charCodeAt(i) ^ hmac.charCodeAt(i);
   return diff === 0;
+}
+
+/** Product subtotal, shipping fee and shipping option chosen at checkout. */
+export function shopifyPrices(order: Order) {
+  const num = (v: unknown) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const shipping =
+    num(order.total_shipping_price_set?.shop_money?.amount) ??
+    (order.shipping_lines || []).reduce((s, l) => s + (num(l.price) || 0), 0);
+  const total = num(order.total_price);
+  const subtotal =
+    num(order.subtotal_price) ?? (total !== null ? total - (shipping || 0) : null);
+  return {
+    subtotal,
+    shippingFee: shipping ?? 0,
+    shippingTitle: order.shipping_lines?.[0]?.title?.slice(0, 120) || null,
+  };
 }

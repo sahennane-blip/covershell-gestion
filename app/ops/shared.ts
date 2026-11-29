@@ -13,6 +13,9 @@ export type OpsOrder = {
   customer: string;
   deliveryAddress: string | null;
   city: string | null;
+  subtotal: number | null;
+  shippingFee: number | null;
+  shippingTitle: string | null;
   comment: string | null;
   collection: string;
   design: string;

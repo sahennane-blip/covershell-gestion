@@ -2,6 +2,8 @@
 import React, { useState } from "react";
 import { X } from "lucide-react";
 import { useCatalog, CatalogLists } from "./catalog";
+import { isCasablanca } from "@/lib/workflow";
+import { OUTSIDE_CASA_FEE } from "@/lib/whatsapp";
 
 type Line = {
   title: string;
@@ -29,6 +31,12 @@ export default function NewOrder({
   const catalog = useCatalog();
   const [lines, setLines] = useState<Line[]>([blank()]);
   const [busy, setBusy] = useState(false);
+  const [city, setCity] = useState("");
+  const [subtotal, setSubtotal] = useState("");
+  const [fee, setFee] = useState<string | null>(null);
+  const autoFee = city.trim() && !isCasablanca(city) ? OUTSIDE_CASA_FEE : 0;
+  const shipping = fee ?? String(autoFee);
+  const total = (Number(subtotal) || 0) + (Number(shipping) || 0);
   const [error, setError] = useState("");
   const set = (k: number, patch: Partial<Line>) =>
     setLines(lines.map((l, j) => (j === k ? { ...l, ...patch } : l)));
@@ -56,6 +64,8 @@ export default function NewOrder({
           type: first.type,
           quantity: first.quantity,
           extraItems: JSON.stringify(rest),
+          subtotal,
+          shippingFee: shipping,
         }),
       });
       const d = (await r.json()) as { reference?: string; error?: string };
@@ -127,12 +137,34 @@ export default function NewOrder({
                 required
                 maxLength={80}
                 placeholder="Casablanca"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
               />
             </label>
             <label>
-              Montant total (DH)
-              <input name="amount" type="number" min="1" step="0.01" required />
+              Prix produits (DH)
+              <input
+                type="number"
+                min="1"
+                step="0.01"
+                required
+                value={subtotal}
+                onChange={(e) => setSubtotal(e.target.value)}
+              />
             </label>
+            <label>
+              Livraison (DH){fee === null && city.trim() ? (autoFee ? " · hors Casa" : " · Casa, incluse") : ""}
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={shipping}
+                onChange={(e) => setFee(e.target.value)}
+              />
+            </label>
+            <div className="total-line">
+              Total à encaisser : <strong>{total.toLocaleString("fr-MA")} DH</strong>
+            </div>
           </div>
           <label>
             Adresse de livraison

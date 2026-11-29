@@ -128,12 +128,19 @@ with tempfile.TemporaryDirectory(prefix='covershell-ops-') as tmp:
   assert req('/api/workflow',dict(action='courier',name='Pirate'),'stranger@example.com')[0]==403
 
   # 10. Shopify webhook: HMAC required, idempotent, city captured
-  payload=json.dumps({'id':555001,'name':'#1100','currency':'MAD','total_price':'219.00','created_at':'2026-11-28T10:00:00+01:00','line_items':[{'title':'Coque iPhone 15 Pro 3D','variant_title':'iPhone 15 Pro / 3D','quantity':1}],'shipping_address':{'first_name':'Sara','last_name':'B','address1':'Bd Zerktouni','city':'Marrakech','phone':'0600000000'}}).encode()
+  payload=json.dumps({'id':555001,'name':'#1100','currency':'MAD','total_price':'199.00','subtotal_price':'199.00','total_shipping_price_set':{'shop_money':{'amount':'0.00'}},'shipping_lines':[{'title':'Livraison à Casablanca','price':'0.00'}],'created_at':'2026-11-28T10:00:00+01:00','line_items':[{'title':'Coque iPhone 15 Pro 3D','variant_title':'iPhone 15 Pro / 3D','quantity':1}],'shipping_address':{'first_name':'Sara','last_name':'B','address1':'Bd Zerktouni','city':'Marrakech','phone':'0600000000'}}).encode()
   sig=base64.b64encode(hmac.new(SECRET.encode(),payload,hashlib.sha256).digest()).decode()
   assert req('/api/shopify/webhook',raw=payload,email=None,headers={'x-shopify-hmac-sha256':'bad','x-shopify-topic':'orders/create'})[0]==401
   for _ in range(2):
    code,body=req('/api/shopify/webhook',raw=payload,email=None,headers={'x-shopify-hmac-sha256':sig,'x-shopify-topic':'orders/create'});assert code==200,body
   shop=[o for o in state()['orders'] if o['shopifyOrderName']=='#1100'];assert len(shop)==1 and shop[0]['city']=='Marrakech' and shop[0]['model']=='iPhone 15 Pro',shop
+  assert shop[0]['subtotal']==199 and shop[0]['shippingFee']==0 and shop[0]['shippingTitle']=='Livraison à Casablanca',shop
+  # Marrakech client chose free Casablanca delivery: add 20 DH
+  sid=shop[0]['id'];act(sid,'setShipping',shippingFee=20)
+  o=order(sid);assert o['amount']==219 and o['subtotal']==199 and o['shippingFee']==20,o
+  # manual order with product price + delivery
+  ok('/api/data',dict(kind='orders',customer='Prix test',phone='0611111111',city='Fès',deliveryAddress='Fès',collection='c',design='d',model='iPhone 13',subtotal=129,shippingFee=20,channel='WhatsApp'))
+  o=next(x for x in state()['orders'] if x['customer']=='Prix test');assert o['amount']==149 and o['subtotal']==129 and o['shippingFee']==20,o
   print('PASS part 1: edit+history, no-answer, cancel, TAWSSIL fee + bank settlement, returns to stock, couriers, Shopify webhook')
  finally:
   stop(worker)

@@ -221,3 +221,5 @@ details.panel[open]>summary{margin-bottom:14px}
 .wa-panel[open]>summary{margin-bottom:8px}
 .wa-text{width:100%;border:1px solid #d9d3ca;border-radius:12px;padding:12px;font-family:inherit;font-size:14px;line-height:1.45;color:#1d2b4f;background:#f7fcf9;resize:vertical;white-space:pre-wrap}
 .wa-send{background:#128c4a!important}
+.fee-warning{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--warn-bg);color:var(--warn);border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600}
+.total-line{align-self:end;padding:10px 0;font-size:14px;color:var(--navy)}

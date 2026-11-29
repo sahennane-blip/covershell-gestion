@@ -226,7 +226,16 @@ export default function OrderDrawer({
                 </div>
                 <div className="kv">
                   <span>Montant</span>
-                  <strong>{money(order.amount)}</strong>
+                  <strong>
+                    {money(order.amount)}
+                    {order.subtotal !== null && (
+                      <small className="muted-inline">
+                        {" "}
+                        = {money(order.subtotal)} produits +{" "}
+                        {order.shippingFee ? money(order.shippingFee) + " livraison" : "livraison incluse"}
+                      </small>
+                    )}
+                  </strong>
                 </div>
                 {order.comment && (
                   <div className="kv">
@@ -689,8 +698,19 @@ function EditForm({
           <input name="city" list="cities" defaultValue={order.city || ""} maxLength={80} />
         </label>
         <label>
-          Montant total (DH)
-          <input name="amount" type="number" min="1" step="0.01" required defaultValue={order.amount} />
+          Prix produits (DH)
+          <input
+            name="subtotal"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            defaultValue={order.subtotal ?? order.amount - (order.shippingFee ?? 0)}
+          />
+        </label>
+        <label>
+          Livraison (DH)
+          <input name="shippingFee" type="number" min="0" step="0.01" defaultValue={order.shippingFee ?? 0} />
         </label>
         {!order.shopifyOrderId && (
           <label>

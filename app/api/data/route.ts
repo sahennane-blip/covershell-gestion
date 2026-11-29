@@ -94,6 +94,19 @@ export async function POST(req: NextRequest) {
     if (data.kind === "orders") {
       // CoverShell only sells 2D cases now: 2D unless 3D is explicitly given.
       data.type = data.type === "3D" ? "3D" : "2D";
+      // Product price + delivery fee → amount collected at delivery.
+      if (data.subtotal !== undefined && data.subtotal !== "") {
+        const sub = Number(data.subtotal),
+          fee = Number(data.shippingFee || 0);
+        if (!(sub > 0) || !(fee >= 0) || fee > 1000)
+          throw Error("Prix produits ou livraison invalide");
+        data.amount = Math.round((sub + fee) * 100) / 100;
+        data.subtotal = sub;
+        data.shippingFee = fee;
+      } else {
+        data.subtotal = null;
+        data.shippingFee = null;
+      }
       if (
         !data.customer ||
         !String(data.deliveryAddress || "").trim() ||
@@ -159,6 +172,8 @@ export async function POST(req: NextRequest) {
             customer: String(data.customer).slice(0, 120),
             deliveryAddress: String(data.deliveryAddress || "").slice(0, 500),
             city: cleanLabel(data.city, 80) || null,
+            subtotal: data.subtotal,
+            shippingFee: data.shippingFee,
             comment: String(data.comment || "").slice(0, 2000),
             collection: productItems[0].collection,
             design: productItems[0].title.slice(0, 120),

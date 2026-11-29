@@ -104,7 +104,7 @@ export async function GET(req: NextRequest) {
             ),
         params.get("orders") === "1"
           ? rows(
-              "SELECT id,tracking_version AS trackingVersion,phone,manual_reference AS manualReference,channel,shopify_order_id AS shopifyOrderId,shopify_order_name AS shopifyOrderName,line_items AS lineItems,customer,delivery_address AS deliveryAddress,city,comment,collection,design,model,type,amount,status,created_at AS createdAt FROM orders WHERE deleted_at IS NULL ORDER BY id DESC",
+              "SELECT id,tracking_version AS trackingVersion,phone,manual_reference AS manualReference,channel,shopify_order_id AS shopifyOrderId,shopify_order_name AS shopifyOrderName,line_items AS lineItems,customer,delivery_address AS deliveryAddress,city,subtotal,shipping_fee AS shippingFee,shipping_title AS shippingTitle,comment,collection,design,model,type,amount,status,created_at AS createdAt FROM orders WHERE deleted_at IS NULL ORDER BY id DESC",
             )
           : Promise.resolve(undefined),
         courierList(),
@@ -453,6 +453,7 @@ export async function POST(req: NextRequest) {
           "simpleUnconfirm",
           "simpleUnship",
           "waMessage",
+          "setShipping",
         ].includes(action)
       )
         throw Error("Utilisez le suivi simplifié.");
@@ -697,6 +698,27 @@ export async function POST(req: NextRequest) {
           f.returnClosedAt = now;
           f.stage = "Retour clôturé";
         }
+      } else if (action === "setShipping") {
+        // Adjust the delivery fee (e.g. client outside Casablanca chose "Casablanca").
+        assertStage(f, orderEditableStages);
+        const fee = Number(d.shippingFee);
+        if (!Number.isFinite(fee) || fee < 0 || fee > 1000)
+          throw Error("Frais de livraison invalides.");
+        const beforeFee = order.shipping_fee ?? 0;
+        const sub =
+          order.subtotal ?? Math.round((order.amount - beforeFee) * 100) / 100;
+        const amount = Math.round((sub + fee) * 100) / 100;
+        sql(
+          "UPDATE orders SET subtotal=?,shipping_fee=?,amount=? WHERE id=?",
+          sub,
+          fee,
+          amount,
+          id,
+        );
+        editDetail = {
+          before: { amount: order.amount, shippingFee: beforeFee },
+          after: { amount, shippingFee: fee },
+        };
       } else if (action === "waMessage") {
         // WhatsApp confirmation message opened for sending (no stage change).
         const text = requiredText(d.text, "Message", 4000);
@@ -747,7 +769,16 @@ export async function POST(req: NextRequest) {
         if (!address) throw Error("L’adresse de livraison est obligatoire.");
         const city = cleanLabel(d.city, 80) || null;
         const comment = String(d.comment || "").slice(0, 2000);
-        const amount = Number(d.amount);
+        let amount = Number(d.amount);
+        let subtotal = order.subtotal ?? null,
+          shippingFee = order.shipping_fee ?? null;
+        if (d.subtotal !== undefined && d.subtotal !== "") {
+          subtotal = Number(d.subtotal);
+          shippingFee = Number(d.shippingFee || 0);
+          if (!(subtotal > 0) || !(shippingFee >= 0) || shippingFee > 1000)
+            throw Error("Prix produits ou livraison invalide.");
+          amount = Math.round((subtotal + shippingFee) * 100) / 100;
+        }
         if (!Number.isFinite(amount) || amount <= 0 || amount > 100000)
           throw Error("Montant invalide.");
         let channel = order.channel;
@@ -804,7 +835,7 @@ export async function POST(req: NextRequest) {
           }
         }
         sql(
-          "UPDATE orders SET customer=?,phone=?,delivery_address=?,city=?,comment=?,amount=?,channel=? WHERE id=?",
+          "UPDATE orders SET customer=?,phone=?,delivery_address=?,city=?,comment=?,amount=?,channel=?,subtotal=?,shipping_fee=? WHERE id=?",
           customer,
           phone,
           address,
@@ -812,6 +843,8 @@ export async function POST(req: NextRequest) {
           comment,
           amount,
           channel,
+          subtotal,
+          shippingFee,
           id,
         );
         if (!order.shopify_order_id) f.channel = channel;

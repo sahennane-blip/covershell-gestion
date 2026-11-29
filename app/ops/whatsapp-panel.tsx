@@ -1,7 +1,12 @@
 "use client";
 import React, { useState } from "react";
 import { MessageCircle, Copy, RotateCcw, Check } from "lucide-react";
-import { confirmationMessage, whatsappUrl } from "@/lib/whatsapp";
+import {
+  confirmationMessage,
+  whatsappUrl,
+  priceBreakdown,
+  OUTSIDE_CASA_FEE,
+} from "@/lib/whatsapp";
 import { dateTime, type Item, type Row } from "./shared";
 import type { Ops } from "./use-ops";
 
@@ -24,6 +29,20 @@ export default function WhatsAppPanel({
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
   const url = whatsappUrl(order.phone, text);
+  const price = priceBreakdown(order);
+  const [fixing, setFixing] = useState(false);
+  const addFee = async () => {
+    if (!flow || fixing) return;
+    setFixing(true);
+    setError("");
+    try {
+      await ops.act(flow, "setShipping", { shippingFee: OUTSIDE_CASA_FEE });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Mise à jour impossible.");
+    } finally {
+      setFixing(false);
+    }
+  };
 
   const send = () => {
     if (!url) return;
@@ -59,6 +78,17 @@ export default function WhatsAppPanel({
           </span>
         )}
       </summary>
+      {price.feeMissing && (
+        <div className="fee-warning">
+          <span>
+            ⚠ Adresse hors Casablanca ({order.city || "ville ?"}) mais livraison
+            «&nbsp;{order.shippingTitle || "Casablanca"}&nbsp;» à 0&nbsp;DH.
+          </span>
+          <button className="smallbutton" disabled={fixing} onClick={addFee}>
+            +{OUTSIDE_CASA_FEE} DH livraison
+          </button>
+        </div>
+      )}
       <textarea
         className="wa-text"
         value={text}
