@@ -748,7 +748,8 @@ export async function POST(req: NextRequest) {
         f.tracking = tracking;
       } else if (action === "addProduct") {
         // Add a product to an open order, even when already produced or in delivery.
-        assertStage(f, ["À confirmer", "En production", "À livrer", "Expédiée"]);
+        assertStage(f, ["À confirmer", "En production", "À livrer", "Expédiée", "Espèces à remettre", "Clôturée"]);
+        const delivered = ["Espèces à remettre", "Clôturée"].includes(f.stage);
         const qty = Math.floor(Number(d.quantity || 1));
         const unit = Number(d.unitPrice);
         if (!Number.isInteger(qty) || qty < 1 || qty > 99)
@@ -771,7 +772,8 @@ export async function POST(req: NextRequest) {
           addedAt: now,
         };
         [line] = resolveOrderDesigns([line], await rows("SELECT * FROM artworks"));
-        const produced = ["À livrer", "Expédiée"].includes(f.stage);
+        const produced =
+          ["À livrer", "Expédiée"].includes(f.stage) || (delivered && d.consume !== false);
         if (produced) {
           // Already-packed order: make this product now (finished stock first, then blanks).
           const available = await rows(
@@ -790,7 +792,8 @@ export async function POST(req: NextRequest) {
               u.id,
             );
             sql(
-              "UPDATE finished_units SET state='reserved',order_id=? WHERE id=?",
+              "UPDATE finished_units SET state=?,order_id=? WHERE id=?",
+              delivered ? "sold" : "reserved",
               id,
               u.id,
             );
@@ -843,7 +846,20 @@ export async function POST(req: NextRequest) {
           amount,
           id,
         );
+        let paid: number | undefined;
+        if (delivered) {
+          // Already delivered: the client paid for this product too.
+          paid = d.paid === undefined || d.paid === "" ? unit * qty : Number(d.paid);
+          if (!Number.isFinite(paid) || paid < 0 || paid > 100000)
+            throw Error("Montant payé invalide.");
+          paid = Math.round(paid * 100) / 100;
+          f.cashCollected = Math.round(((f.cashCollected || 0) + paid) * 100) / 100;
+          // A closed order is fully settled: the extra money is already in hand.
+          if (f.stage === "Clôturée")
+            f.cashReceived = Math.round(((f.cashReceived || 0) + paid) * 100) / 100;
+        }
         editDetail = {
+          ...(paid !== undefined ? { paid } : {}),
           added: { title: line.title, model: line.model, quantity: qty, unitPrice: unit },
           before: { amount: order.amount },
           after: { amount },

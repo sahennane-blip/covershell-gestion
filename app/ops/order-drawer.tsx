@@ -316,7 +316,7 @@ export default function OrderDrawer({
                   </div>
                 ))}
                 {flow?.simple &&
-                  ["À confirmer", "En production", "À livrer", "Expédiée"].includes(stage) && (
+                  ["À confirmer", "En production", "À livrer", "Expédiée", "Espèces à remettre", "Clôturée"].includes(stage) && (
                     <AddProduct key={order.id} row={row} ops={ops} />
                   )}
               </section>

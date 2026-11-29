@@ -166,6 +166,16 @@ with tempfile.TemporaryDirectory(prefix='covershell-ops-') as tmp:
   assert d['before']['courier']=='Saad' and d['after']['deliveryFee']==33,d
   assert 'Aucune' in fail(y,'setCourier',courier='TAWSSIL',cash=169)
   act(y,'setCourier',courier='Saad',cash=169);assert flow(y)['deliveryFee']==0
+  # 8d. Add a product to a delivered order, then to a closed one
+  ok('/api/data',dict(kind='inventory',item='Pochette vierge iPhone 13 Pro 2D',blankType='2D',category='Pochettes vides',quantity=5,minimum=1))
+  q2=lambda:db.execute("SELECT quantity FROM inventory WHERE item='Pochette vierge iPhone 13 Pro 2D'").fetchone()[0]
+  act(y,'addProduct',title='Blue Wave',model='iPhone 13 Pro',quantity=1,unitPrice=100)
+  f=flow(y);assert q2()==4 and f['cashCollected']==269 and order(y)['amount']==269 and len(f['lines'])==2,f
+  b=q2();act(y,'cash',cash=269);assert flow(y)['stage']=='Clôturée'
+  fin0=ok('/api/data')['finance']
+  act(y,'addProduct',title='Red',model='iPhone 13 Pro',quantity=1,unitPrice=50,paid=50,consume=False)
+  f=flow(y);fin1=ok('/api/data')['finance']
+  assert f['cashCollected']==319 and f['cashReceived']==319 and q2()==b and fin1['pendingCollection']==fin0['pendingCollection'] and fin1['cashReceived']==fin0['cashReceived']+50,(f,fin0,fin1)
   # 9. Courier management and permissions
   ok('/api/workflow',dict(action='courier',name='Amana',kind='company',zone='hors-casablanca',feePerDelivered=30,feePerReturn=10))
   assert any(x['name']=='Amana' and x['fee_per_delivered']==30 for x in state()['couriers'])

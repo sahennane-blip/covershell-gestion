@@ -17,8 +17,12 @@ export default function AddProduct({ row, ops }: { row: Row; ops: Ops }) {
   const [model, setModel] = useState("");
   const [quantity, setQuantity] = useState(1);
   const [price, setPrice] = useState("");
+  const [paid, setPaid] = useState("");
+  const [consume, setConsume] = useState(true);
   if (!flow) return null;
   const produced = ["À livrer", "Expédiée"].includes(stage);
+  const delivered = ["Espèces à remettre", "Clôturée"].includes(stage);
+  const total = Number(price) * quantity;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,6 +36,7 @@ export default function AddProduct({ row, ops }: { row: Row; ops: Ops }) {
         model,
         quantity,
         unitPrice: price,
+        ...(delivered ? { paid: paid === "" ? total : Number(paid), consume } : {}),
       });
       setOpen(false);
       setTitle("");
@@ -39,6 +44,7 @@ export default function AddProduct({ row, ops }: { row: Row; ops: Ops }) {
       setModel("");
       setQuantity(1);
       setPrice("");
+      setPaid("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Ajout impossible.");
     } finally {
@@ -92,6 +98,30 @@ export default function AddProduct({ row, ops }: { row: Row; ops: Ops }) {
           Commande déjà emballée : la pochette est prise dans le stock maintenant
           (stock fini si disponible, sinon une pochette vierge).
         </p>
+      )}
+      {delivered && (
+        <>
+          <label>
+            Payé par le client pour ce produit (DH)
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={paid}
+              placeholder={Number.isFinite(total) ? String(total) : ""}
+              onChange={(e) => setPaid(e.target.value)}
+            />
+          </label>
+          <p className="muted">
+            {stage === "Clôturée"
+              ? "Commande clôturée : ce montant est compté comme déjà encaissé."
+              : "Commande livrée : ce montant s’ajoute à ce que le livreur doit remettre."}
+          </p>
+          <label className="check-line">
+            <input type="checkbox" checked={consume} onChange={(e) => setConsume(e.target.checked)} />
+            <span>Retirer la pochette du stock (décochez si le stock a déjà été compté)</span>
+          </label>
+        </>
       )}
       {error && <p className="alert">{error}</p>}
       <div className="button-row">
