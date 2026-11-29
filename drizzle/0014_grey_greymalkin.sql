@@ -1,0 +1,1 @@
+ALTER TABLE `associate_contributions` ADD `direction` text;

@@ -1,0 +1,1 @@
+ALTER TABLE `inventory` ADD `blank_type` text;

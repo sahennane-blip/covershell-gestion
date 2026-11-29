@@ -1,0 +1,1 @@
+ALTER TABLE `orders` ADD `channel` text DEFAULT 'Vente directe' NOT NULL;

@@ -1,0 +1,118 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1790349394932,
+      "tag": "0000_naive_stark_industries",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1790350540967,
+      "tag": "0001_sleepy_post",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1790520297996,
+      "tag": "0002_perpetual_zarda",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1790520687558,
+      "tag": "0003_swift_wallflower",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1790798361338,
+      "tag": "0004_bouncy_surge",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1790799197298,
+      "tag": "0005_omniscient_justice",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1790957838943,
+      "tag": "0006_fast_may_parker",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1791298134281,
+      "tag": "0007_silent_lord_hawal",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1793392140218,
+      "tag": "0008_small_brood",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1793393063294,
+      "tag": "0009_third_mentallo",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1793395461964,
+      "tag": "0010_opening_cash_balance",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1793396127584,
+      "tag": "0011_dazzling_thunderbird",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1793397251836,
+      "tag": "0012_premium_nekra",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1793406758656,
+      "tag": "0013_hot_sauron",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1793821599837,
+      "tag": "0014_grey_greymalkin",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1795885717508,
+      "tag": "0015_chubby_preak",
+      "breakpoints": true
+    }
+  ]
+}

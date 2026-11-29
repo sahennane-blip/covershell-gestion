@@ -1,0 +1,19 @@
+CoverShell — source export, published version 30
+Source commit: 6aeaa70b291be2fc38feb7a548dfe225a6cad0f6
+
+Repository: managed private Git repository provided by ChatGPT Sites (not GitHub).
+Hosting: ChatGPT Sites, running the application on Cloudflare Workers.
+Live domain: https://gestion.covershell.store
+Platform domain: https://covershell-operations.saadouuune.chatgpt.site
+Application: TypeScript, React, Vinext (Next.js-compatible), Vite.
+Database: Cloudflare D1 (SQLite), accessed via Drizzle ORM, binding name DB.
+Database schema: db/schema.ts. SQL migrations: drizzle/.
+R2 file storage: not configured.
+Shopify: orders imported via an external gateway configured through runtime environment variables.
+Authentication: ChatGPT Sites supplies trusted authenticated identity headers.
+
+Contents: tracked project source, assets, dependency lockfile, tests, schema and migrations.
+Excluded: live database records, runtime secrets, Git metadata, node_modules, local runtime state and build output.
+This is a source-code export, not a backup of customer/order/financial data.
+
+To run elsewhere, provision a Cloudflare D1 database, configure runtime bindings and secrets, replace the Sites-managed authentication and deployment configuration as needed, and migrate live data separately. Installing dependencies is required; see package.json and README.md. Do not run historical data-cleanup routines or migrations against a populated replacement database without reviewing them first.

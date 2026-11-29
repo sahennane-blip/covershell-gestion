@@ -1,0 +1,212 @@
+import { env } from "cloudflare:workers";
+import { getDb } from "@/db";
+import { orders, workflowSettings } from "@/db/schema";
+import { shopifyPhone } from "@/lib/order-details";
+import { and, desc, eq, isNull, isNotNull } from "drizzle-orm";
+
+type Item = {
+  title?: string;
+  name?: string;
+  variant_title?: string;
+  sku?: string;
+  quantity?: number;
+  product_id?: number;
+};
+type Order = {
+  phone?: string;
+  id?: number;
+  name?: string;
+  created_at?: string;
+  currency?: string;
+  total_price?: string;
+  note?: string;
+  line_items?: Item[];
+  shipping_address?: Record<string, string>;
+  billing_address?: Record<string, string>;
+  customer?: { first_name?: string; last_name?: string; phone?: string };
+};
+const modelFrom = (s: string) =>
+  s.match(/iPhone\s*(1[1-8])\s*(Pro Max|Pro|Plus|Air|mini)?/i)?.[0] ||
+  "À préciser";
+const typeFrom = (s: string) =>
+  /\b2D\b/i.test(s) ? "2D" : /\b3D\b/i.test(s) ? "3D" : "À préciser";
+const addressFrom = (a?: Record<string, string>) =>
+  a
+    ? [a.address1, a.address2, a.city, a.province, a.zip, a.country]
+        .filter(Boolean)
+        .join(", ")
+    : "";
+const settings = () => {
+  const e = env as unknown as Record<string, string>;
+  return { url: e.SHOPIFY_GATEWAY_URL, token: e.SHOPIFY_GATEWAY_TOKEN };
+};
+export function gatewaySettings() {
+  return settings();
+}
+export async function syncShopifyOrders() {
+  const { url, token } = settings();
+  if (!url || !token) return;
+  const db = getDb();
+  const [sample] = await db
+    .select()
+    .from(orders)
+    .where(
+      and(eq(orders.id, 1), eq(orders.shopifyOrderId, "820982911946154500")),
+    );
+  if (
+    sample?.shopifyOrderName === "#9999" &&
+    sample.customer === "Steve Shipper"
+  ) {
+    const removed = await fetch(`${url}/api/orders`, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (!removed.ok) throw new Error(`Test cleanup returned ${removed.status}`);
+    await db
+      .delete(orders)
+      .where(
+        and(eq(orders.id, 1), eq(orders.shopifyOrderId, "820982911946154500")),
+      );
+  }
+  const [last] = await db
+    .select({ gatewaySeq: orders.gatewaySeq })
+    .from(orders)
+    .orderBy(desc(orders.gatewaySeq))
+    .limit(1);
+  const [savedCursor] = await db
+    .select()
+    .from(workflowSettings)
+    .where(eq(workflowSettings.key, "shopify_import_cursor"));
+  const [ignoredRow] = await db
+    .select()
+    .from(workflowSettings)
+    .where(eq(workflowSettings.key, "ignored_shopify_order_ids"));
+  const ignored = new Set<string>(
+    ignoredRow ? JSON.parse(ignoredRow.value) : [],
+  );
+  let cursor = Math.max(last?.gatewaySeq || 0, Number(savedCursor?.value) || 0);
+  const response = await fetch(`${url}/api/orders?after=${cursor}`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error(`Gateway returned ${response.status}`);
+  const { orders: entries } = (await response.json()) as {
+    orders: { id: number; payload: string }[];
+  };
+  for (const entry of entries) {
+    try {
+      const order = JSON.parse(entry.payload) as Order;
+      cursor = Math.max(cursor, entry.id);
+      if (ignored.has(String(order.id))) continue;
+      if (
+        !order.id ||
+        !order.name ||
+        !Array.isArray(order.line_items) ||
+        order.currency !== "MAD"
+      )
+        continue;
+      const amount = Number(order.total_price);
+      if (!Number.isFinite(amount) || amount < 0) continue;
+      const items = order.line_items.map((item) => {
+        const title = String(
+          item.title || item.name || "Produit Shopify",
+        ).slice(0, 180);
+        const variant = String(item.variant_title || "");
+        const sku = String(item.sku || "");
+        return {
+          title,
+          variant,
+          sku,
+          quantity: Math.max(1, Math.min(999, Number(item.quantity) || 1)),
+          model: modelFrom(title + " " + variant),
+          type: typeFrom(title + " " + variant + " " + sku),
+          collection: "Shopify",
+          productId: item.product_id || null,
+        };
+      });
+      const customer =
+        [
+          order.shipping_address?.first_name || order.customer?.first_name,
+          order.shipping_address?.last_name || order.customer?.last_name,
+        ]
+          .filter(Boolean)
+          .join(" ") || "Client Shopify";
+      const address =
+        addressFrom(order.shipping_address) ||
+        addressFrom(order.billing_address);
+      await db
+        .insert(orders)
+        .values({
+          trackingVersion: 2,
+          phone: shopifyPhone(order),
+          channel: "Shopify",
+          shopifyOrderId: String(order.id),
+          shopifyOrderName: String(order.name).slice(0, 80),
+          lineItems: JSON.stringify(items),
+          gatewaySeq: entry.id,
+          customer: customer.slice(0, 120),
+          deliveryAddress: address.slice(0, 500),
+          comment: String(order.note || "").slice(0, 2000),
+          collection: items[0]?.collection || "Shopify",
+          design: items[0]?.title || "Commande Shopify",
+          model: items[0]?.model || "À préciser",
+          type: items[0]?.type || "À préciser",
+          amount,
+          status: "À confirmer",
+          createdAt: order.created_at || new Date().toISOString(),
+        })
+        .onConflictDoNothing({ target: orders.shopifyOrderId });
+    } catch (e) {
+      console.error("Shopify import row failed", entry.id, e);
+      throw e;
+    }
+  }
+  if (entries.length)
+    await env
+      .DB!.prepare(
+        "INSERT INTO workflow_settings(key,value) VALUES('shopify_import_cursor',?) ON CONFLICT(key) DO UPDATE SET value=CAST(MAX(CAST(workflow_settings.value AS INTEGER),CAST(excluded.value AS INTEGER)) AS TEXT)",
+      )
+      .bind(String(cursor))
+      .run();
+  await backfillPhones(url, token);
+}
+
+async function backfillPhones(url: string, token: string) {
+  const db = getDb();
+  const missing = await db
+    .select({ id: orders.shopifyOrderId })
+    .from(orders)
+    .where(
+      and(
+        isNull(orders.phone),
+        isNull(orders.deletedAt),
+        isNotNull(orders.shopifyOrderId),
+      ),
+    );
+  const pending = new Set(missing.map((o) => o.id));
+  let after = 0;
+  while (pending.size) {
+    const r = await fetch(`${url}/api/orders?after=${after}`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (!r.ok) return;
+    const data = (await r.json()) as {
+      orders: { id: number; payload: string }[];
+    };
+    if (!data.orders.length) return;
+    for (const entry of data.orders) {
+      const order = JSON.parse(entry.payload) as Order,
+        key = String(order.id);
+      if (pending.has(key)) {
+        await db
+          .update(orders)
+          .set({ phone: shopifyPhone(order) })
+          .where(and(eq(orders.shopifyOrderId, key), isNull(orders.phone)));
+        pending.delete(key);
+      }
+    }
+    const next = Math.max(...data.orders.map((e) => e.id));
+    if (next <= after) return;
+    after = next;
+    if (data.orders.length < 100) return;
+  }
+}

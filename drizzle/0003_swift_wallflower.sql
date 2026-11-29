@@ -1,0 +1,1 @@
+ALTER TABLE `orders` ADD `gateway_seq` integer;
