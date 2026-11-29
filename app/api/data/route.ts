@@ -4,6 +4,7 @@ import { getDb } from "@/db";
 import {
   orders,
   expenses,
+  incomes,
   inventory,
   workflowOrders,
   workflowEvents,
@@ -29,7 +30,7 @@ export async function GET(req: NextRequest) {
     }
     await ensureManualReferences();
     const db = getDb();
-    const [o, e, i, w, balance, excludedOrders] = await Promise.all([
+    const [o, e, i, w, balance, excludedOrders, inc] = await Promise.all([
       db.select().from(orders).where(isNull(orders.deletedAt)),
       db.select().from(expenses).where(isNull(expenses.deletedAt)),
       db.select().from(inventory),
@@ -42,6 +43,7 @@ export async function GET(req: NextRequest) {
         .select({ id: orders.id })
         .from(orders)
         .where(isNotNull(orders.financeExcludedAt)),
+      db.select().from(incomes).where(isNull(incomes.deletedAt)),
     ]);
     const excluded = new Set(excludedOrders.map((row) => row.id));
     const flows = new Map(
@@ -79,6 +81,7 @@ export async function GET(req: NextRequest) {
           .map((row) => flows.get(row.orderId)),
         e,
         balance[0] ? JSON.parse(balance[0].value).amount : 0,
+        inc,
       ),
       canEditExpense: canDeleteExpense(
         req.headers,

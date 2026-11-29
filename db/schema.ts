@@ -49,6 +49,18 @@ export const expenses = sqliteTable("expenses", {
   amount: real("amount").notNull(),
   createdAt: text("created_at").notNull(),
 });
+/** Money coming in outside of orders (equipment sale, contribution…); future dates = planned. */
+export const incomes = sqliteTable("incomes", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  operationDate: text("operation_date").notNull(),
+  label: text("label").notNull(),
+  category: text("category").notNull(),
+  amount: real("amount").notNull(),
+  createdAt: text("created_at").notNull(),
+  createdBy: text("created_by"),
+  revision: integer("revision").notNull().default(0),
+  deletedAt: text("deleted_at"),
+});
 export const inventory = sqliteTable("inventory", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   item: text("item").notNull(),

@@ -10,6 +10,7 @@ import Settlements from "./ops/settlements";
 import { useOps } from "./ops/use-ops";
 import { buildRows } from "./ops/shared";
 import AssociateContributions from "./associate-contributions";
+import Incomes from "./incomes";
 import ExpenseFields from "./expense-fields";
 import { financeSummary, type FinanceSummary } from "@/lib/finance";
 import { type Expense } from "@/lib/expense-details";
@@ -933,7 +934,8 @@ export default function Workspace() {
                   />
                 </div>
                 <p className="muted">
-                  Solde indicatif = solde initial + encaissements reçus − charges.
+                  Solde indicatif = solde initial + encaissements reçus + autres
+                  rentrées (déjà reçues) − charges.
                   Les frais TAWSSIL (33 DH par colis livré) sont ajoutés
                   automatiquement aux charges dès que la commande est encaissée ;
                   le virement est alors compté avant déduction des frais, le solde
@@ -952,6 +954,17 @@ export default function Workspace() {
                         {} as Record<string, number>,
                       ),
                     ).sort((a, b) => b[1] - a[1])}
+                    currency
+                  />
+                  <Breakdown
+                    title="Charges par libellé"
+                    rows={chargesByLabel([
+                      ...data.expenses,
+                      ...(data.autoExpenses || []).map((e) => ({
+                        ...e,
+                        label: e.label.split(" · ")[0],
+                      })),
+                    ])}
                     currency
                   />
                   <section className="panel">
@@ -1083,6 +1096,14 @@ export default function Workspace() {
                 onNavigate={go}
               />
             )}
+            {tab === "Finances" && (
+              <Incomes
+                canManage={!!data.canDeleteExpense}
+                received={data.finance.otherIncome}
+                planned={data.finance.plannedIncome}
+                onChanged={refresh}
+              />
+            )}
             {tab === "Finances" && <AssociateContributions />}
           </>
         )}
@@ -1127,6 +1148,18 @@ function Kpi({
       {hint && <small>{hint}</small>}
     </div>
   );
+}
+/** Group charges by label (case/spacing-insensitive), largest first. */
+function chargesByLabel(list: { label: string; amount: number }[]): [string, number][] {
+  const groups = new Map<string, { name: string; total: number }>();
+  for (const e of list) {
+    const name = e.label.trim().replace(/\s+/g, " ") || "Sans libellé";
+    const key = name.toLowerCase();
+    const g = groups.get(key) || { name, total: 0 };
+    g.total = Math.round((g.total + e.amount) * 100) / 100;
+    groups.set(key, g);
+  }
+  return [...groups.values()].map((g): [string, number] => [g.name, g.total]).sort((a, b) => b[1] - a[1]);
 }
 function Breakdown({
   title,

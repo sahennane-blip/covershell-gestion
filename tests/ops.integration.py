@@ -224,6 +224,22 @@ with tempfile.TemporaryDirectory(prefix='covershell-ops-') as tmp:
   # manual order with product price + delivery
   ok('/api/data',dict(kind='orders',customer='Prix test',phone='0611111111',city='Fès',deliveryAddress='Fès',collection='c',design='d',model='iPhone 13',subtotal=129,shippingFee=20,channel='WhatsApp'))
   o=next(x for x in state()['orders'] if x['customer']=='Prix test');assert o['amount']==149 and o['subtotal']==129 and o['shippingFee']==20,o
+  # 12. Other income (machine sale): counted in balance when dated today/past; future = planned
+  import datetime
+  t=datetime.date.today().isoformat();fut=(datetime.date.today()+datetime.timedelta(days=30)).isoformat()
+  b0=ok('/api/data')['finance']['indicativeBalance']
+  ok('/api/incomes',dict(action='create',operationDate=t,label='Vente machine',category='Vente de matériel',amount=1500),AYMAN)
+  ok('/api/incomes',dict(action='create',operationDate=fut,label='Client B2B',category='Prestation / service',amount=800))
+  fin=ok('/api/data')['finance'];assert fin['indicativeBalance']==b0+1500 and fin['otherIncome']==1500 and fin['plannedIncome']==800,fin
+  inc=ok('/api/incomes')['incomes'];m=next(i for i in inc if i['label']=='Vente machine');assert m['createdBy']=='Ayman',m
+  assert req('/api/incomes',dict(action='delete',id=m['id'],revision=m['revision']),AYMAN)[0]==403
+  ok('/api/incomes',dict(action='update',id=m['id'],revision=m['revision'],operationDate=t,label='Vente machine',category='Vente de matériel',amount=1400),WAEL)
+  assert ok('/api/data')['finance']['indicativeBalance']==b0+1400
+  assert req('/api/incomes',dict(action='update',id=m['id'],revision=m['revision'],operationDate=t,label='X',category='Autre',amount=1))[0]==409
+  assert req('/api/incomes',dict(action='create',operationDate=t,label='',category='Autre',amount=5))[0]==400
+  m=next(i for i in ok('/api/incomes')['incomes'] if i['label']=='Vente machine')
+  ok('/api/incomes',dict(action='delete',id=m['id'],revision=m['revision']))
+  assert ok('/api/data')['finance']['indicativeBalance']==b0
   print('PASS part 1: edit+history, no-answer, cancel, TAWSSIL fee + bank settlement, returns to stock, couriers, Shopify webhook')
  finally:
   stop(worker)
