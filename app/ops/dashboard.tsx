@@ -113,7 +113,8 @@ export function metrics(rows: Row[], a: string, b: string) {
     closedCount: delivered.filter((r) => r.stage === "Clôturée").length,
     closedValue: delivered
       .filter((r) => r.stage === "Clôturée")
-      .reduce((n, r) => n + (r.flow?.cashCollected ?? r.order.amount), 0),
+      // Order price (a deposit paid by bank is part of the sale, like in Finances).
+      .reduce((n, r) => n + r.order.amount, 0),
     closedFees: delivered
       .filter((r) => r.stage === "Clôturée")
       .reduce((n, r) => n + (r.flow?.deliveryFee || 0), 0),
