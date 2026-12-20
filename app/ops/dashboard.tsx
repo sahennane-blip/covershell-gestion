@@ -106,23 +106,24 @@ export function metrics(rows: Row[], a: string, b: string) {
     deliveredCount: delivered.length,
     deliveredValue: delivered.reduce((n, r) => n + (r.flow?.cashCollected ?? r.order.amount), 0),
     fees: [...delivered, ...returned].reduce((n, r) => n + (r.flow?.deliveryFee || 0), 0),
-    returnFees: returned.reduce((n, r) => n + (r.flow?.deliveryFee || 0), 0),
     // All orders received in the period, whatever their outcome.
     valueAll: received.reduce((n, r) => n + r.order.amount, 0),
-    // Closed orders delivered in the period: what customers paid, the courier fees, and the net.
-    closedCount: delivered.filter((r) => r.stage === "Clôturée").length,
-    closedValue: delivered
+    // Orders received in the period and now closed: their price, courier fees and net.
+    closedCount: received.filter((r) => r.stage === "Clôturée").length,
+    closedValue: received
       .filter((r) => r.stage === "Clôturée")
       // Order price (a deposit paid by bank is part of the sale, like in Finances).
       .reduce((n, r) => n + r.order.amount, 0),
-    closedFees: delivered
+    closedFees: received
       .filter((r) => r.stage === "Clôturée")
       .reduce((n, r) => n + (r.flow?.deliveryFee || 0), 0),
+    // Orders received in the period that came back (return in progress or closed).
+    returnedOrders: received.filter((r) => r.stage.startsWith("Retour")),
+    // Cancelled / returned orders out of all orders received in the period.
     cancelRate: received.length ? cancelled.length / received.length : 0,
-    returnRate:
-      delivered.length + returned.length
-        ? returned.length / (delivered.length + returned.length)
-        : 0,
+    returnRate: received.length
+      ? received.filter((r) => r.stage.startsWith("Retour")).length / received.length
+      : 0,
     leadDays: lead.length ? lead.reduce((n, d) => n + d, 0) / lead.length : 0,
     pieces: kept.reduce((n, r) => n + itemCount(itemsOf(r.order, r.flow)), 0),
   };
@@ -375,7 +376,7 @@ export default function Dashboard({
             lowerIsBetter
           />
           <Kpi label="Taux d’annulation" value={pct(cur.cancelRate)} now={cur.cancelRate} before={prev.cancelRate} lowerIsBetter />
-          <Kpi label="Taux de retour" value={pct(cur.returnRate)} now={cur.returnRate} before={prev.returnRate} lowerIsBetter hint={cur.returned.length + " retour(s)"} />
+          <Kpi label="Taux de retour" value={pct(cur.returnRate)} now={cur.returnRate} before={prev.returnRate} lowerIsBetter hint={cur.returnedOrders.length + " retour(s)"} />
           <Kpi label="Frais de livraison" value={money(cur.fees)} hint="sociétés de livraison" />
         </div>
 

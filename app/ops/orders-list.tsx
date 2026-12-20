@@ -187,7 +187,7 @@ export default function OrdersList({
       <div className="kpis kpis-5">
         <Kpi label="Commandes reçues" value={String(cur.count)} {...k(cur.count, prev?.count)} featured hint={cur.count - cur.kept.length + " annulée(s)"} />
         <Kpi label="Chiffre d’affaires commandé" value={money(cur.valueAll)} {...k(cur.valueAll, prev?.valueAll)} hint="toutes les commandes reçues (annulées et retours compris)" />
-        <Kpi label="Chiffre d’affaires livré" value={money(cur.closedValue)} {...k(cur.closedValue, prev?.closedValue)} hint={cur.closedCount + " commande(s) clôturée(s)"} />
+        <Kpi label="Chiffre d’affaires livré" value={money(cur.closedValue)} {...k(cur.closedValue, prev?.closedValue)} hint={cur.closedCount + " commande(s) reçue(s) sur la période et clôturée(s)"} />
         <Kpi
           label="Revenu net"
           value={money(cur.closedValue - cur.closedFees)}
@@ -196,8 +196,8 @@ export default function OrdersList({
         />
         <Kpi label="Pochettes vendues" value={String(cur.pieces)} {...k(cur.pieces, prev?.pieces)} hint={cur.kept.length ? (cur.pieces / cur.kept.length).toFixed(1) + " par commande" : undefined} />
         <Kpi label="Panier moyen" value={money(cur.basket)} {...k(cur.basket, prev?.basket)} />
-        <Kpi label="Taux d’annulation" value={pct(cur.cancelRate)} {...k(cur.cancelRate, prev?.cancelRate)} lowerIsBetter />
-        <Kpi label="Taux de retour" value={pct(cur.returnRate)} {...k(cur.returnRate, prev?.returnRate)} lowerIsBetter hint={cur.returned.length + " retour(s)" + (cur.returnFees ? " · frais de retour : " + money(cur.returnFees) : "")} />
+        <Kpi label="Taux d’annulation" value={pct(cur.cancelRate)} {...k(cur.cancelRate, prev?.cancelRate)} lowerIsBetter hint={cur.count - cur.kept.length + " annulée(s) sur " + cur.count + " commande(s) reçue(s)"} />
+        <Kpi label="Taux de retour" value={pct(cur.returnRate)} {...k(cur.returnRate, prev?.returnRate)} lowerIsBetter hint={cur.returnedOrders.length + " retour(s) sur " + cur.count + " commande(s) reçue(s)"} />
       </div>
       <div className="period-actions">
         <button className="smallbutton" onClick={() => setDetails(!details)}>
