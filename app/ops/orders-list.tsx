@@ -186,13 +186,22 @@ export default function OrdersList({
       </p>
       <div className="kpis kpis-5">
         <Kpi label="Commandes reçues" value={String(cur.count)} {...k(cur.count, prev?.count)} featured hint={cur.count - cur.kept.length + " annulée(s)"} />
-        <Kpi label="Chiffre d’affaires commandé" value={money(cur.value)} {...k(cur.value, prev?.value)} hint="hors annulées" />
+        <Kpi label="Chiffre d’affaires commandé" value={money(cur.value)} {...k(cur.value, prev?.value)} hint="commandes reçues, hors annulées" />
+        <Kpi label="Chiffre d’affaires livré" value={money(cur.deliveredValue)} {...k(cur.deliveredValue, prev?.deliveredValue)} hint={cur.deliveredCount + " commande(s) livrée(s) · payé par les clients"} />
+        <Kpi
+          label="Chiffre d’affaires encaissé (net)"
+          value={money(cur.cashedNet)}
+          {...k(cur.cashedNet, prev?.cashedNet)}
+          hint={
+            "frais livreurs déduits : " +
+            money(cur.deliveredFees) +
+            (cur.toCollect ? " · " + money(cur.toCollect) + " encore à encaisser" : "")
+          }
+        />
         <Kpi label="Pochettes vendues" value={String(cur.pieces)} {...k(cur.pieces, prev?.pieces)} hint={cur.kept.length ? (cur.pieces / cur.kept.length).toFixed(1) + " par commande" : undefined} />
         <Kpi label="Panier moyen" value={money(cur.basket)} {...k(cur.basket, prev?.basket)} />
-        <Kpi label="Livrées" value={String(cur.deliveredCount)} {...k(cur.deliveredCount, prev?.deliveredCount)} hint={money(cur.deliveredValue) + " encaissés"} />
         <Kpi label="Taux d’annulation" value={pct(cur.cancelRate)} {...k(cur.cancelRate, prev?.cancelRate)} lowerIsBetter />
-        <Kpi label="Taux de retour" value={pct(cur.returnRate)} {...k(cur.returnRate, prev?.returnRate)} lowerIsBetter hint={cur.returned.length + " retour(s)"} />
-        <Kpi label="Frais de livraison" value={money(cur.fees)} hint="sociétés de livraison" />
+        <Kpi label="Taux de retour" value={pct(cur.returnRate)} {...k(cur.returnRate, prev?.returnRate)} lowerIsBetter hint={cur.returned.length + " retour(s)" + (cur.fees - cur.deliveredFees ? " · frais de retour : " + money(cur.fees - cur.deliveredFees) : "")} />
       </div>
       <div className="period-actions">
         <button className="smallbutton" onClick={() => setDetails(!details)}>
