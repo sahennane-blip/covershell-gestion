@@ -34,7 +34,7 @@ const SOURCES = [
   { key: "WhatsApp", color: "#00b894" },
   { key: "Vente directe", color: "#f47230" },
 ];
-const PERIODS = [
+export const PERIODS = [
   { key: "today", label: "Aujourd’hui" },
   { key: "yesterday", label: "Hier" },
   { key: "7d", label: "7 jours" },
@@ -43,9 +43,20 @@ const PERIODS = [
   { key: "lastMonth", label: "Mois dernier" },
 ];
 const DAY = 86400000;
+export const shiftDay = (key: string, days: number) =>
+  dayKey(Date.parse(key + "T12:00:00Z") + days * DAY);
+
+/** [start, end) for an inclusive custom range of day keys, plus the previous period of equal length. */
+export function customRange(from: string, to: string) {
+  const [a, b] = from <= to ? [from, to] : [to, from];
+  const start = a;
+  const end = shiftDay(b, 1);
+  const len = Math.max(1, Math.round((Date.parse(end) - Date.parse(start)) / DAY));
+  return { start, end, prevStart: shiftDay(start, -len), prevEnd: start, len };
+}
 
 /** [start, end) day keys for a period, and the previous period of equal length. */
-function range(period: string, now = Date.now()) {
+export function range(period: string, now = Date.now()) {
   const today = dayKey(now);
   const shift = (key: string, days: number) =>
     dayKey(Date.parse(key + "T12:00:00Z") + days * DAY);
@@ -65,13 +76,13 @@ function range(period: string, now = Date.now()) {
   const len = Math.round((Date.parse(end) - Date.parse(start)) / DAY);
   return { start, end, prevStart: shift(start, -len), prevEnd: start, len };
 }
-const inRange = (d: string | undefined, a: string, b: string) => {
+export const inRange = (d: string | undefined, a: string, b: string) => {
   if (!d) return false;
   const k = dayKey(d);
   return k >= a && k < b;
 };
 
-function metrics(rows: Row[], a: string, b: string) {
+export function metrics(rows: Row[], a: string, b: string) {
   const received = rows.filter((r) => inRange(r.order.createdAt, a, b));
   const cancelled = received.filter((r) => r.stage === "Annulée");
   const kept = received.filter((r) => r.stage !== "Annulée");
@@ -433,9 +444,9 @@ export default function Dashboard({
   );
 }
 
-const pct = (x: number) => Math.round(x * 100) + " %";
+export const pct = (x: number) => Math.round(x * 100) + " %";
 
-function Kpi({
+export function Kpi({
   label,
   value,
   now,
@@ -477,7 +488,7 @@ function Kpi({
   );
 }
 
-function Bars({ title, rows }: { title: string; rows: [string, number][] }) {
+export function Bars({ title, rows }: { title: string; rows: [string, number][] }) {
   const max = Math.max(1, ...rows.map((r) => r[1]));
   return (
     <section className="panel breakdown">
