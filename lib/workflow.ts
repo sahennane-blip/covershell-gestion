@@ -26,6 +26,8 @@ export type Flow = {
   cashReceived?: number;
   cashDifference?: number;
   returnChecks?: Record<string, boolean>;
+  /** Set when a cancelled order is corrected to a return after its units were restocked. */
+  stockRestoredOnCancel?: boolean;
   rework?: number;
   reworkLine?: number;
   reused?: number;

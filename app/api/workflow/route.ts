@@ -441,7 +441,9 @@ export async function POST(req: NextRequest) {
         id,
       );
       if (!order) throw Error("Commande introuvable.");
-      if (order.tracking_version !== 2)
+      // A cancelled order from the old workflow can still be corrected to a return.
+      const legacyFix = action === "cancelToReturn" && order.tracking_version !== 2;
+      if (order.tracking_version !== 2 && !legacyFix)
         return NextResponse.json(
           { error: "Ancienne commande conservée en lecture seule." },
           { status: 409 },
@@ -459,6 +461,18 @@ export async function POST(req: NextRequest) {
       if (Number(d.revision) !== current.revision)
         throw Error("Fiche modifiée par un collègue. Actualisez.");
       const f = JSON.parse(current.payload) as Flow;
+      if (legacyFix && !f.simple) {
+        if (f.stage !== "Annulée" && order.status !== "Annulée")
+          throw Error("Seule une commande annulée peut passer en retour.");
+        f.simple = true;
+        f.stage = "Annulée";
+        f.lines = (f.lines || []).map((l) => ({
+          ...l,
+          reserved: Array.isArray(l.reserved) ? l.reserved : [],
+          make: l.make ?? 0,
+        }));
+        sql("UPDATE orders SET tracking_version=2 WHERE id=?", id);
+      }
       if (
         ![
           "simpleConfirm",
@@ -478,6 +492,7 @@ export async function POST(req: NextRequest) {
           "setShipping",
           "addProduct",
           "setTracking",
+          "cancelToReturn",
           "setCourier",
           "simpleUncash",
           "feeCharge",
@@ -740,8 +755,45 @@ export async function POST(req: NextRequest) {
         if (JSON.stringify(before) === JSON.stringify(after))
           throw Error("Aucune modification à enregistrer.");
         editDetail = { before, after };
+      } else if (action === "cancelToReturn") {
+        // Correction: an order marked "Annulée" was actually shipped and came back.
+        if (
+          !canDeleteExpense(
+            req.headers,
+            (env as unknown as Record<string, string>).COVERSHELL_OWNER_USER_ID,
+          )
+        )
+          throw Error("Seuls Saad et Wael peuvent passer une commande annulée en retour.");
+        assertStage(f, ["Annulée"]);
+        const courier = (await courierList()).find(
+          (c) => c.name === (d.courier || f.courier),
+        );
+        if (!courier) throw Error("Choisissez le livreur.");
+        const reason = requiredText(d.reason, "Motif du retour");
+        editDetail = {
+          before: { stage: f.stage, courier: f.courier || null, reason: f.reason || null },
+          after: { stage: "Retour en cours", courier: courier.name, reason },
+        };
+        // Pochettes already put back in stock by the cancellation: not counted twice.
+        const reservedIds = f.lines.flatMap((l) => l.reserved || []);
+        const restocked = await one(
+          `SELECT COUNT(*) AS n FROM finished_units WHERE order_id IS NULL AND (origin_order_id=?${reservedIds.length ? " OR id IN (" + reservedIds.map(() => "?").join(",") + ")" : ""})`,
+          id,
+          ...reservedIds,
+        );
+        if (Number(restocked?.n) > 0) f.stockRestoredOnCancel = true;
+        f.returnChecks = undefined;
+        f.shippedAt ||= f.cancelledAt || now;
+        f.cancelledAt = undefined;
+        f.courier = courier.name;
+        f.deliveryFee = Number(courier.fee_per_return) || 0;
+        f.reason = reason;
+        f.returnedAt = now;
+        f.stage = "Retour en cours";
       } else if (action === "simpleReship") {
         assertStage(f, ["Retour en cours"]);
+        if (f.stockRestoredOnCancel)
+          throw Error("Pochettes déjà remises en stock à l’annulation : créez une nouvelle commande pour renvoyer.");
         f.reason = requiredText(d.reason, "Motif du nouvel envoi");
         f.returnedAt = undefined;
         f.deliveryFee = undefined;
@@ -756,7 +808,23 @@ export async function POST(req: NextRequest) {
             : String(d.reason || f.reason || "").slice(0, 500);
         // Products exist once production is validated: put them back in stock.
         const produced = !!f.productionCompletedAt;
-        if (produced) {
+        if (action === "simpleReturn" && f.stockRestoredOnCancel) {
+          // Units went back to stock when the order was cancelled: only fix their state.
+          const resalable = d.resalable === true;
+          const location = resalable
+            ? requiredText(d.location || "Atelier", "Emplacement", 120)
+            : "Perte";
+          const ids = f.lines.flatMap((l) => l.reserved || []);
+          sql(
+            `UPDATE finished_units SET state=?,location=? WHERE state='available' AND order_id IS NULL AND (origin_order_id=?${ids.length ? " OR id IN (" + ids.map(() => "?").join(",") + ")" : ""})`,
+            resalable ? "available" : "lost",
+            location,
+            id,
+            ...ids,
+          );
+          f.stockRestoredOnCancel = undefined;
+          f.returnChecks = { resalable };
+        } else if (produced) {
           const resalable = action === "simpleCancel" || d.resalable === true;
           const location = resalable
             ? requiredText(d.location || "Atelier", "Emplacement", 120)

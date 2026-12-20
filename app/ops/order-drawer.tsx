@@ -21,6 +21,7 @@ import {
   type Courier,
   type Item,
   type Row,
+  type OpsFlow,
 } from "./shared";
 import type { Ops } from "./use-ops";
 import { useCatalog, CatalogLists } from "./catalog";
@@ -64,6 +65,7 @@ const actionLabel: Record<string, string> = {
   simpleEdit: "Modifiée",
   simpleNoAnswer: "Pas de réponse",
   simpleCancel: "Annulée",
+  cancelToReturn: "Annulée → retour",
   simpleReturn: "Retour réceptionné",
   simpleReship: "Renvoyée",
   simpleUnconfirm: "Remise à confirmer",
@@ -104,7 +106,7 @@ const show = (v: unknown) =>
       : String(v);
 
 export default function OrderDrawer({
-  row,
+  row: baseRow,
   ops,
   onClose,
 }: {
@@ -112,6 +114,14 @@ export default function OrderDrawer({
   ops: Ops;
   onClose: () => void;
 }) {
+  // Old cancelled orders without a tracking sheet can still be corrected to a return.
+  const row: Row =
+    !baseRow.flow && baseRow.stage === "Annulée"
+      ? {
+          ...baseRow,
+          flow: { orderId: baseRow.order.id, revision: 0, stage: "Annulée", lines: [] } as unknown as OpsFlow,
+        }
+      : baseRow;
   const { order, flow, stage } = row;
   const couriers = ops.data.couriers;
   const [editing, setEditing] = useState(false);
@@ -334,7 +344,7 @@ export default function OrderDrawer({
               defaultOpen={stage === "À confirmer"}
             />
           )}
-          {!editing && flow?.simple && (
+          {!editing && (flow?.simple || stage === "Annulée") && (
             <StageActions
               row={row}
               items={items}
@@ -345,7 +355,7 @@ export default function OrderDrawer({
               onEdit={() => setEditing(true)}
             />
           )}
-          {!flow?.simple && (
+          {!flow?.simple && stage !== "Annulée" && (
             <p className="muted">
               Ancienne commande : consultation uniquement (état conservé).
             </p>
@@ -683,6 +693,33 @@ function StageActions({
             <button className="ghost" disabled={busy}>Renvoyer (prête à expédier)</button>
           </form>
         </>
+      )}
+      {stage === "Annulée" && (
+        <details className="danger-zone">
+          <summary>Pas une annulation ? Passer en retour</summary>
+          <form className="stack" onSubmit={form("cancelToReturn")}>
+            <p className="muted">
+              Pour une commande expédiée puis refusée ou revenue. Elle passe en « Retour en cours » ;
+              la réception du retour se fait ensuite comme d’habitude.
+            </p>
+            <label>
+              Livreur
+              <select name="courier" defaultValue={flow.courier || suggested || ""} required>
+                <option value="">Choisir</option>
+                {active.map((c) => (
+                  <option key={c.name}>{c.name}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Motif du retour
+              <input name="reason" required maxLength={500} defaultValue={flow.reason || ""} placeholder="Refusée à la livraison…" />
+            </label>
+            <button className="primary" disabled={busy}>
+              Passer en retour
+            </button>
+          </form>
+        </details>
       )}
       {["À confirmer", "En production", "À livrer"].includes(stage) && (
         <details className="danger-zone">
