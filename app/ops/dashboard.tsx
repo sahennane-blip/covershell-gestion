@@ -106,20 +106,17 @@ export function metrics(rows: Row[], a: string, b: string) {
     deliveredCount: delivered.length,
     deliveredValue: delivered.reduce((n, r) => n + (r.flow?.cashCollected ?? r.order.amount), 0),
     fees: [...delivered, ...returned].reduce((n, r) => n + (r.flow?.deliveryFee || 0), 0),
-    // Money actually in hand for orders delivered in the period, courier fees already deducted.
-    cashedNet: delivered.reduce((n, r) => n + (r.flow?.cashReceived || 0), 0),
-    deliveredFees: delivered.reduce((n, r) => n + (r.flow?.deliveryFee || 0), 0),
-    toCollect: delivered.reduce(
-      (n, r) =>
-        n +
-        Math.max(
-          0,
-          (r.flow?.cashCollected ?? r.order.amount) -
-            (r.flow?.deliveryFee || 0) -
-            (r.flow?.cashReceived || 0),
-        ),
-      0,
-    ),
+    returnFees: returned.reduce((n, r) => n + (r.flow?.deliveryFee || 0), 0),
+    // All orders received in the period, whatever their outcome.
+    valueAll: received.reduce((n, r) => n + r.order.amount, 0),
+    // Closed orders delivered in the period: what customers paid, the courier fees, and the net.
+    closedCount: delivered.filter((r) => r.stage === "Clôturée").length,
+    closedValue: delivered
+      .filter((r) => r.stage === "Clôturée")
+      .reduce((n, r) => n + (r.flow?.cashCollected ?? r.order.amount), 0),
+    closedFees: delivered
+      .filter((r) => r.stage === "Clôturée")
+      .reduce((n, r) => n + (r.flow?.deliveryFee || 0), 0),
     cancelRate: received.length ? cancelled.length / received.length : 0,
     returnRate:
       delivered.length + returned.length
